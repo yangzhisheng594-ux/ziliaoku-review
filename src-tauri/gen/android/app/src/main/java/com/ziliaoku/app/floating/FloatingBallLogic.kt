@@ -266,4 +266,16 @@ object FloatingBallLogic {
     }
     return sb.toString()
   }
+
+  /** 4.4.18 追踪：一次模型调用的 id（与 TS 侧 newCallId 同规则），纯函数便于单测。 */
+  fun newCallId(now: Long = System.currentTimeMillis(), tail: String = java.util.UUID.randomUUID().toString().replace("-", "").take(4)): String {
+    return "c" + java.lang.Long.toString(now, 36) + tail.lowercase()
+  }
+
+  /** 4.4.18 追踪：一行日志（毫秒时间戳 + callId + 阶段 + 元信息），压掉换行、超长截断；不含正文。 */
+  fun traceLine(callId: String, stage: String, detail: String = "", now: Long = System.currentTimeMillis()): String {
+    val d = detail.replace(Regex("[\\r\\n\\t]+"), " ").replace(Regex(" {2,}"), " ").trim().take(200)
+    val id = callId.ifBlank { "-" }
+    return "[ZlkTrace] $now $id ${stage.ifBlank { "-" }}" + if (d.isNotEmpty()) " $d" else ""
+  }
 }

@@ -12,6 +12,7 @@ import type { ModelRequestFn } from './modelClient'
 import { AGENT_TOOLS, executeAgentTool, getAgentTool, openAiToolSpecs, type ToolContext, type ToolRunOutcome } from './tools'
 import { MemoryError, type MemoryStore } from './memoryStore'
 import { ymdFromLocalDate, ymdToLocalDate } from './deadlineRadar'
+import { trace } from './zlkTrace'
 
 export type AgentStopReason = 'completed' | 'max_steps' | 'cancelled' | 'loop_guard' | 'error'
 
@@ -247,6 +248,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       }
 
       params.onEvent?.({ type: 'step', step, text: reply.content })
+      // 4.4.18：每步记录这次模型调用的 callId 与 toolCalls 数量，方便对着 logcat 串起整轮
+      if (reply.callId) trace(reply.callId, 'step', `step=${step} tools=${reply.toolCalls.length} chars=${reply.content.length}`)
 
       const toolCalls: ToolCall[] = reply.toolCalls.map(tc => ({ id: tc.id, type: 'function', function: { name: tc.name, arguments: tc.arguments } }))
       const assistantMsg: ChatMessage = {

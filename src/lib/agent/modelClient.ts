@@ -7,6 +7,7 @@
 import { callRawChatCompletion } from '../classAi'
 import type { ChatMessage } from './contextCompactor'
 import { loadMikaSettings, saveMikaSettings, usageAfterCall } from './mikaSettings'
+import { errorDetail, newCallId, trace } from './zlkTrace'
 
 export type ModelUsage = { inputTokens: number; outputTokens: number; cachedTokens: number }
 
@@ -15,10 +16,19 @@ export type ModelReply = {
   toolCalls: { id: string; name: string; arguments: string }[]
   /** 4.4.3：服务商返回的 usage（没返回就不带），用于「模型 → Token 用量」真实计数 */
   usage?: ModelUsage
+  /** 4.4.18：本次模型调用的追踪 id（Window 侧渲染阶段用同一个 id 打日志）。 */
+  callId?: string
 }
 
 /** 业务层传给循环的模型请求签名；测试时直接传 mock 函数。 */
-export type ModelRequestFn = (messages: ChatMessage[], tools?: unknown[], options?: { toolChoice?: 'auto' | 'none'; signal?: AbortSignal; onDelta?: (text: string) => void }) => Promise<ModelReply>
+export type ModelRequestFn = (messages: ChatMessage[], tools?: unknown[], options?: {
+  toolChoice?: 'auto' | 'none'
+  signal?: AbortSignal
+  /** 4.4.18：第二参数是本次调用的 callId，UI 用它把「渲染完成」接在同一链路上。 */
+  onDelta?: (text: string, callId?: string) => void
+  /** 4.4.18：外部指定 callId（不传就每次调用新生成）。 */
+  callId?: string
+}) => Promise<ModelReply>
 
 function extractTextContent(content: unknown): string {
   if (typeof content === 'string') return content
@@ -139,6 +149,7 @@ export function createModelRequester(options: ModelClientOptions = {}): ModelReq
       const base = (options.cloudBaseUrl || '').trim().replace(/\/+$/, '')
       if (!base) throw new Error('还没配置云端服务器地址（到「云端中心」填写并登录后再切模型中转）')
       if (!options.cloudToken) throw new Error('云端模型中转需要先登录账号')
+      trace(reqOptions?.callId || '-', 'post', `cloud bytes=${JSON.stringify(payload).length}B`)
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 130_000)
       const forwardAbort = () => controller.abort()
@@ -173,24 +184,33 @@ export function createModelRequester(options: ModelClientOptions = {}): ModelReq
       }
     }
 
-    const { raw } = await callRawChatCompletion(payload, reqOptions?.signal, { onDelta: reqOptions?.onDelta, turnId: options.turnId })
-    return parseChatCompletion(raw)
+    const { raw } = await callRawChatCompletion(payload, reqOptions?.signal, {
+      onDelta: reqOptions?.onDelta,
+      turnId: options.turnId,
+      callId: reqOptions?.callId,
+    })
+    const reply = parseChatCompletion(raw)
+    return reqOptions?.callId ? { ...reply, callId: reqOptions.callId } : reply
   }
 
   return async (messages, tools, reqOptions) => {
     let lastError: unknown
     for (let attempt = 0; attempt <= 2; attempt += 1) {
       if (reqOptions?.signal?.aborted) throw new Error('已取消本次模型请求')
+      // 4.4.18：每次模型调用一个 callId（重试也换新的，日志里能看出是第几次）
+      const callId = reqOptions?.callId || newCallId()
       // P3：已经开始往外吐字了就不再自动重试（重试会把半截话从头再来一遍）
       let streamed = false
       const onDelta = reqOptions?.onDelta
-      const wrappedDelta = onDelta ? (text: string) => { streamed = true; onDelta(text) } : undefined
+      const wrappedDelta = onDelta ? (text: string) => { streamed = true; onDelta(text, callId) } : undefined
+      if (attempt > 0) trace(callId, 'entry', `retry=${attempt} prev=${errorDetail(lastError)}`)
       try {
-        const reply = await sendOnce(messages, tools, wrappedDelta ? { ...reqOptions, onDelta: wrappedDelta } : reqOptions)
+        const reply = await sendOnce(messages, tools, { ...reqOptions, onDelta: wrappedDelta, callId })
         if (reply.usage) onUsage(reply.usage)
-        return reply
+        return { ...reply, callId }
       } catch (error) {
         lastError = error
+        trace(callId, 'error', `attempt=${attempt} streamed=${streamed} ${errorDetail(error)}`)
         if (streamed || attempt >= 2 || !isRetryable(error)) throw error
         await sleep(attempt === 0 ? 800 : 2000)
       }

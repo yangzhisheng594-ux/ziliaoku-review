@@ -138,13 +138,27 @@ class AiBridge(
     }
   }
 
+  /** 4.4.18：JS 侧阶段日志落到 logcat（tag=ZlkTrace），让 Window/classAi/原生同一套时间线可对比。 */
   @JavascriptInterface
-  fun request(url: String, body: String, token: Int, turnId: String) {
+  fun trace(callId: String, stage: String, detail: String) {
+    if (!trusted()) return
+    android.util.Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, stage, detail))
+  }
+
+  private fun traceStage(callId: String, stage: String, detail: String = "") {
+    if (callId.isBlank()) return
+    android.util.Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, stage, detail))
+  }
+
+  @JavascriptInterface
+  fun request(url: String, body: String, token: Int, turnId: String, callId: String) {
     if (!trusted()) {
       finish(token, "ERR:当前页面不允许调用模型接口")
       return
     }
     val tid = turnId.trim().takeIf { it.matches(Regex("^[A-Za-z0-9_-]{6,64}$")) } ?: ""
+    val cid = callId.trim().ifBlank { FloatingBallLogic.newCallId() }
+    traceStage(cid, "native-recv", "token=$token turn=${tid.ifBlank { "-" }} body=${body.length}B")
     Thread {
       var text = ""
       var ok = false // 这一轮真的成功了：流式成功时 sendRequest 返回空串，不能拿「text 为空」当失败判据
@@ -153,8 +167,9 @@ class AiBridge(
       val failures = ArrayList<Pair<String, String>>()
       for (candidate in gatewayCandidates(url)) {
         val label = FloatingBallLogic.gatewayLabel(candidate)
+        traceStage(cid, "entry", "label=$label host=$candidate delivered=$delivered")
         try {
-          val out = sendRequest(candidate, body, tid) { payload ->
+          val out = sendRequest(candidate, body, tid, cid) { payload ->
             if (payload.isNotEmpty()) {
               delivered = true
               chunk(token, payload)
@@ -164,16 +179,19 @@ class AiBridge(
           // 否则「局域网 502/401」会把公网隧道挡在后面，出门就只剩局域网一条死路。
           if (FloatingBallLogic.isEntryFailure(out)) {
             failures.add(label to out.removePrefix("ERR:").trim())
+            traceStage(cid, "error", "http-fail label=$label detail=${out.removePrefix("ERR:").trim().take(120)}")
             android.util.Log.w("ZlkAi", "gateway http-fail $candidate: ${out.take(120)}")
             if (delivered) { text = out; break }
             continue
           }
           text = out
           ok = true
+          traceStage(cid, "native-done", "label=$label chars=${out.length} delivered=$delivered")
           break
         } catch (e: Throwable) {
           // 不吞原因：每个入口的地址 + 异常类进日志，人话原因汇总进「没连上」文案
           failures.add(label to FloatingBallLogic.errorBrief(e))
+          traceStage(cid, "error", "label=$label type=${e.javaClass.simpleName} msg=${(e.message ?: "").take(120)} delivered=$delivered")
           android.util.Log.w("ZlkAi", "gateway fail $candidate (${e.javaClass.name}: ${e.message})")
           if (delivered) {
             text = "ERR:回答到一半断了（$label${FloatingBallLogic.errorBrief(e)}），再问一次试试。"
@@ -181,7 +199,10 @@ class AiBridge(
           }
         }
       }
-      if (!ok) text = "ERR:" + FloatingBallLogic.allFailedMessage(failures)
+      if (!ok) {
+        text = "ERR:" + FloatingBallLogic.allFailedMessage(failures)
+        traceStage(cid, "error", "all-failed ${failures.joinToString(";") { it.first + it.second }}")
+      }
       finish(token, text)
     }.start()
   }
@@ -238,7 +259,7 @@ class AiBridge(
   }
 
   /** 发一次请求；网络层失败抛异常（调用方换入口），拿到 HTTP 响应则返回内容或简短错误（流式正常收尾返回空串）。 */
-  private fun sendRequest(url: String, body: String, turnId: String, onChunk: ((String) -> Unit)?): String {
+  private fun sendRequest(url: String, body: String, turnId: String, callId: String = "", onChunk: ((String) -> Unit)?): String {
     val target = URL(url)
     val scheme = target.protocol.lowercase()
     if (scheme != "http" && scheme != "https") return "ERR:暂时答不了，稍后再试。"
@@ -252,32 +273,50 @@ class AiBridge(
     if (turnId.isNotBlank()) conn.setRequestProperty("X-Zlk-Turn", turnId)
     val key = decrypt(prefs.getString("apiKeyEnc", "") ?: "")
     if (key.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer $key")
+    val t0 = System.currentTimeMillis()
+    traceStage(callId, "post", "connectTimeout=${conn.connectTimeout}ms readTimeout=${conn.readTimeout}ms body=${body.length}B")
     conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
     val code = conn.responseCode
+    val ctype = (conn.contentType ?: "").lowercase()
+    traceStage(callId, "headers", "http=$code ctype=${ctype.take(60)} after=${System.currentTimeMillis() - t0}ms")
     if (code !in 200..299) {
       val response = conn.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
       conn.disconnect()
       return httpError(code, response)
     }
-    val ctype = (conn.contentType ?: "").lowercase()
     if (onChunk != null && ctype.contains("text/event-stream")) {
       // P3 真流式：逐行读 SSE，把每行 data 负载推给网页；半路断流/超时会抛异常，由上层报「回答到一半断了」
+      var chunks = 0
+      var firstAt = 0L
+      var sawDone = false
       conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
         while (true) {
           val line = reader.readLine() ?: break
+          if (!sawDone && line.contains("[DONE]")) {
+            sawDone = true
+            traceStage(callId, "done-marker", "chunks=$chunks after=${System.currentTimeMillis() - t0}ms")
+          }
           val payload = FloatingBallLogic.ssePayload(line) ?: continue
+          if (chunks == 0) {
+            firstAt = System.currentTimeMillis()
+            traceStage(callId, "first-chunk", "after=${firstAt - t0}ms payload=${payload.length}B")
+          }
+          chunks++
           onChunk(payload)
         }
       }
       conn.disconnect()
+      traceStage(callId, "stream-end", "chunks=$chunks done=$sawDone total=${System.currentTimeMillis() - t0}ms")
       return ""
     }
     val response = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
     conn.disconnect()
+    traceStage(callId, "stream-end", "non-stream bytes=${response.length} total=${System.currentTimeMillis() - t0}ms")
     return response
   }
 
   private companion object {
     const val KEY_ALIAS = "zlk_class_ai_key_v1"
+    const val TRACE_TAG = "ZlkTrace"
   }
 }

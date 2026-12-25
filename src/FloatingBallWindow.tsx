@@ -13,6 +13,7 @@ import { fetchTurnRecord, pickGatewayEndpointForDevice, readClassAiConfig, write
 import { ApprovalGate, type ApprovalDecision, type ApprovalRequest } from './lib/agent/approvalGate'
 import { runAgentTurn, tryLocalShortcut } from './lib/agent/agentLoop'
 import { createModelRequester, type ModelRequestFn } from './lib/agent/modelClient'
+import { errorDetail, trace } from './lib/agent/zlkTrace'
 import { isLocalGatewayEndpoint } from './lib/agent/localGateway'
 import { clearPendingTurn, interpretTurnRecord, loadPendingTurn, newTurnId, savePendingTurn } from './lib/agent/turnRecovery'
 import { getSharedMemoryStore, loadAgentSettings, loadAgentPersona, buildToolContext } from './lib/agent/localAgentData'
@@ -185,6 +186,9 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
   const [streamText, setStreamText] = useState('')
   const streamBufRef = useRef('')
   const streamFlushRef = useRef<number | null>(null)
+  /** 4.4.18：当前这一轮的 callId 与「首帧是否已上屏」，只在本地日志用。 */
+  const lastCallIdRef = useRef('')
+  const renderFirstRef = useRef(false)
   // P2：进程被杀重开后补拉上一轮结果，只试一次；用户点停止就放弃取回
   const resumeTriedRef = useRef(false)
   const resumeAbortRef = useRef(false)
@@ -492,13 +496,19 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
     if (streamFlushRef.current != null) { window.cancelAnimationFrame(streamFlushRef.current); streamFlushRef.current = null }
     setStreamText('')
   }
-  const pushStreamDelta = (delta: string) => {
+  // 4.4.18 追踪：首帧真正上屏打一次 render-first，整轮结束打 render-done（同一个 callId 串起来）
+  const pushStreamDelta = (delta: string, callId?: string) => {
     streamBufRef.current += delta
+    const id = callId || lastCallIdRef.current
+    if (id) lastCallIdRef.current = id
     if (streamFlushRef.current != null) return
-    // 跟屏幕刷新同步刷，每帧只追加这一帧到的字（豆包那种一个字一个字冒出来的感觉），不再 80ms 攒一串才蹦一次
     streamFlushRef.current = window.requestAnimationFrame(() => {
       streamFlushRef.current = null
       setStreamText(streamBufRef.current)
+      if (id && !renderFirstRef.current) {
+        renderFirstRef.current = true
+        trace(id, 'render-first', `chars=${streamBufRef.current.length}`)
+      }
     })
   }
 
@@ -586,6 +596,9 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
     const liveCfg = readClassAiConfig()
     const turnId = !useCloud && isLocalGatewayEndpoint(liveCfg.endpoint) ? newTurnId() : ''
     if (turnId) savePendingTurn({ id: turnId, text, startedAt: Date.now() })
+    const turnStartedAt = Date.now()
+    renderFirstRef.current = false
+    lastCallIdRef.current = ''
 
     try {
       await memoryStore.reloadIfNeeded()
@@ -604,6 +617,7 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
         : { mode: 'direct', temperature: persona.temperature, turnId: turnId || undefined })
       // P3：本机网关直连时把正文增量喂给流式气泡（agentLoop 不用改）
       resetStream()
+      trace(turnId || 'turn', 'ui-send', `chars=${text.length} hist=${historyRef.current.length} cloud=${useCloud}`)
       const requestModel: ModelRequestFn = (messages, tools, reqOptions) => baseRequester(messages, tools, { ...reqOptions, onDelta: pushStreamDelta })
       const result = await runAgentTurn({
         userText: text,
@@ -625,6 +639,8 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
       })
       if (abortRef.current === myController) {
         const replyText = sanitizeFloatingReply(result.replyText)
+        // 4.4.18：本轮从提问到上屏的总耗时与结果，和 callId 日志对得上
+        trace(lastCallIdRef.current || turnId || 'turn', 'render-done', `stop=${result.stopReason} steps=${result.steps} chars=${replyText.length} turn=${Date.now() - turnStartedAt}ms`)
         const newMessages = result.newMessages.map((m, index) => (
           index === result.newMessages.length - 1 && m.role === 'assistant' && m.content === result.replyText
             ? { ...m, content: replyText }
@@ -640,6 +656,7 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
       }
     } catch (error) {
       if (abortRef.current !== myController) return
+      trace(lastCallIdRef.current || turnId || 'turn', 'error', `ui ${errorDetail(error)} turn=${Date.now() - turnStartedAt}ms`)
       if (myController.signal.aborted) {
         setMsgs(prev => [...prev, { id: `stop-${Date.now()}`, role: 'assistant', text: '已停止。' }])
       } else {

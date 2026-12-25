@@ -214,13 +214,13 @@ describe('classAi request flow', () => {
   })
 
   it('P3 原生流式：正文增量走 __zlkAiChunk，收尾空串拼回整包；turnId 带给原生桥', async () => {
-    const seen = { url: '', body: '', token: 0, turnId: '', extra: -1 }
+    const seen = { url: '', body: '', token: 0, turnId: '', callId: '' }
     const host: Record<string, unknown> = {
       ZlkAi: {
         getConfig: () => JSON.stringify({ endpoint: 'http://192.168.1.101:7777/v1', model: 'qwen35', apiKey: 'gw' }),
         setConfig: () => true,
-        request: (url: string, body: string, token: number, turnId?: string, ...rest: number[]) => {
-          seen.url = url; seen.body = body; seen.token = token; seen.turnId = turnId || ''; seen.extra = rest.length
+        request: (url: string, body: string, token: number, turnId?: string, callId?: string) => {
+          seen.url = url; seen.body = body; seen.token = token; seen.turnId = turnId || ''; seen.callId = callId || ''
           setTimeout(() => {
             const chunk = host.__zlkAiChunk as (t: number, payload: string) => void
             chunk(token, '{"choices":[{"delta":{"content":"你"}}]}')
@@ -235,7 +235,8 @@ describe('classAi request flow', () => {
     const { raw } = await callRawChatCompletion({ messages: [{ role: 'user', content: '你好' }] }, undefined, { onDelta: d => deltas.push(d), turnId: 't-abc123' })
     expect(JSON.parse(seen.body).stream).toBe(true)
     expect(seen.turnId).toBe('t-abc123')
-    expect(seen.extra).toBe(0)
+    // 4.4.18：原生桥第 5 个参数必须带 callId，才能和 logcat 的 ZlkTrace 对上
+    expect(seen.callId).toMatch(/^c[0-9a-z]{9,}$/)
     expect(deltas).toEqual(['你', '好呀'])
     expect(JSON.parse(raw).choices[0].message.content).toBe('你好呀')
   })

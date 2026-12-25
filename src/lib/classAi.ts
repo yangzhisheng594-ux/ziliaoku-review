@@ -4,6 +4,7 @@
  */
 import { LOCAL_GATEWAY_PUBLIC_ENDPOINT, gatewayAlternatesForUrl, isLocalGatewayEndpoint } from './agent/localGateway'
 import { SseChatAccumulator } from './agent/sseChat'
+import { errorDetail, newCallId, trace } from './agent/zlkTrace'
 
 export type ClassAiConfig = { endpoint: string; model: string; apiKey: string }
 export type ClassNoteCard = { question: string; answer: string }
@@ -24,16 +25,19 @@ const REQUEST_TIMEOUT_MS = 240000
 type ZlkAiBridge = {
   getConfig(): string
   setConfig(json: string): boolean
-  /** turnId：这一轮的存档 id（P2），原生端放进 X-Zlk-Turn 请求头；响应是 SSE 时边走边回调 __zlkAiChunk。 */
-  request(url: string, body: string, token: number, turnId?: string): void
+  /** turnId：这一轮的存档 id（P2），原生端放进 X-Zlk-Turn 请求头；callId：4.4.18 全链路追踪用（老安装包没有这个参数）。 */
+  request(url: string, body: string, token: number, turnId?: string, callId?: string): void
   /** 面板类 GET（P2 取回一轮对话的存档）；老安装包没有这个方法。 */
   get?(url: string, token: number): void
+  /** 4.4.18：把 JS 侧阶段日志落到 logcat（tag=ZlkTrace）。 */
+  trace?(callId: string, stage: string, detail: string): void
 }
 
-/** 一次原生请求的选项：真流式增量回调 + P2 轮次存档 id。 */
+/** 一次原生请求的选项：真流式增量回调 + P2 轮次存档 id + 4.4.18 追踪 callId。 */
 export type RawChatOptions = {
   onDelta?: (text: string) => void
   turnId?: string
+  callId?: string
 }
 
 type PendingNative = {
@@ -43,6 +47,12 @@ type PendingNative = {
   onDelta?: (text: string) => void
   /** 流式收到新字就续一次超时（按数据算超时，而不是整轮死卡 120 秒）。 */
   keepAlive?: () => void
+  /** 4.4.18 追踪：本 token 对应的 callId，原生回调进 JS 时打同一条链路。 */
+  callId?: string
+  /** 首个增量进 JS 的时刻（只打一次 js-recv）。 */
+  firstDeltaAt?: number
+  /** JS 侧已吐出过的增量条数。 */
+  deltaCount?: number
 }
 let nativeSeq = 0
 const pendingNative = new Map<number, PendingNative>()
@@ -254,6 +264,7 @@ function ensureNativeCallback() {
       if (!pending) return
       pendingNative.delete(token)
       const output = typeof text === 'string' ? text : ''
+      if (pending.callId) trace(pending.callId, 'js-callback', `err=${output.startsWith('ERR:')} bytes=${output.length} deltas=${pending.deltaCount || 0}`)
       if (output.startsWith('ERR:')) { pending.reject(new Error(output.slice(4).trim() || '模型请求失败')); return }
       if (pending.stream) {
         // 流式：原生把每个 data 负载经 __zlkAiChunk 送进来，收尾时回空串表示正常结束 → 用累积结果拼整包
@@ -268,9 +279,16 @@ function ensureNativeCallback() {
       const pending = pendingNative.get(token)
       if (!pending?.stream) return
       pending.keepAlive?.()
+      if (pending.callId && pending.firstDeltaAt === undefined) {
+        pending.firstDeltaAt = Date.now()
+        trace(pending.callId, 'js-recv', `first payload=${String(payload).length}B`)
+      }
       try {
         const delta = pending.stream.feed(typeof payload === 'string' ? payload : '')
-        if (delta) pending.onDelta?.(delta)
+        if (delta) {
+          if (pending.callId) pending.deltaCount = (pending.deltaCount || 0) + 1
+          pending.onDelta?.(delta)
+        }
       } catch { /* 单条坏增量不影响整轮 */ }
     }
   }
@@ -295,9 +313,10 @@ function nativeRequest(bridge: ZlkAiBridge, url: string, body: string, options?:
       stream: options?.onDelta ? new SseChatAccumulator() : undefined,
       onDelta: options?.onDelta,
       keepAlive: () => { clearTimeout(timer); arm() },
+      callId: options?.callId,
     })
     try {
-      bridge.request(url, body, token, options?.turnId || '')
+      bridge.request(url, body, token, options?.turnId || '', options?.callId || '')
     } catch {
       clearTimeout(timer)
       pendingNative.delete(token)
@@ -430,14 +449,35 @@ export async function callRawChatCompletion(
     ...(localGateway ? { reasoning_effort: 'none', max_tokens: 2048 } : {}),
     ...extra,
   })
+  // 4.4.18 全链路追踪：每次模型调用一个 callId；入口只记 host，不记 Key、不记正文
+  const callId = options?.callId || newCallId()
+  const traceOptions: RawChatOptions = { ...options, callId }
+  const toolCount = Array.isArray((extra as { tools?: unknown[] }).tools) ? (extra as { tools: unknown[] }).tools.length : 0
+  trace(callId, 'entry', `host=${hostOf(url)} local=${localGateway} stream=${stream} tools=${toolCount} turn=${options?.turnId || '-'}`)
+  trace(callId, 'post', `body=${body.length}B bridge=${Boolean(getBridge())}`)
   const bridge = getBridge()
   if (bridge) {
     // 安卓原生桥走 Keystore 里的 apiKey 与原生回调表，无需在这里处理 signal（循环层用 epoch 作废过期响应）
-    return { raw: await nativeRequest(bridge, url, body, options) }
+    try {
+      return { raw: await nativeRequest(bridge, url, body, traceOptions) }
+    } catch (error) {
+      trace(callId, 'error', `native ${errorDetail(error)}`)
+      throw error
+    }
   }
   if (!config.apiKey.trim()) throw new Error('还没填 API Key：到「我 → 设置 → 课堂 AI」填 Key，或在 Agent 设置里切到云端模型中转')
-  const raw = await fetchRequestWithSignal(url, config.apiKey, body, signal, options)
-  return { raw }
+  try {
+    const raw = await fetchRequestWithSignal(url, config.apiKey, body, signal, traceOptions)
+    return { raw }
+  } catch (error) {
+    trace(callId, 'error', `fetch ${errorDetail(error)}`)
+    throw error
+  }
+}
+
+/** 只取 host（含端口）：日志里不出现路径参数，更不出现 Key。 */
+function hostOf(url: string): string {
+  try { return new URL(url).host } catch { return 'invalid' }
 }
 
 async function fetchRequestWithSignal(url: string, apiKey: string, body: string, signal?: AbortSignal, options?: RawChatOptions): Promise<string> {
@@ -445,6 +485,7 @@ async function fetchRequestWithSignal(url: string, apiKey: string, body: string,
   let lastError: unknown
   for (let index = 0; index < candidates.length; index += 1) {
     let streamed = false
+    if (index > 0 && options?.callId) trace(options.callId, 'entry', `candidate=${index} host=${hostOf(candidates[index])}`)
     const passOptions = options?.onDelta
       ? { ...options, onDelta: (text: string) => { streamed = true; options.onDelta!(text) } }
       : options
@@ -472,6 +513,7 @@ async function fetchOnceWithSignal(url: string, apiKey: string, body: string, si
     if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`
     if (options?.turnId) headers['X-Zlk-Turn'] = options.turnId
     const response = await fetch(url, { method: 'POST', headers, body, signal: controller.signal })
+    if (options?.callId) trace(options.callId, 'headers', `http=${response.status} ctype=${(response.headers.get('content-type') || '-').slice(0, 60)}`)
     if (!response.ok) {
       const text = await response.text()
       const err = new Error(describeHttpError(response.status, text)) as Error & { status?: number }
@@ -480,7 +522,14 @@ async function fetchOnceWithSignal(url: string, apiKey: string, body: string, si
     }
     const ctype = (response.headers.get('content-type') || '').toLowerCase()
     if (options?.onDelta && ctype.includes('text/event-stream') && response.body) {
-      return await readSseResponse(response.body, options.onDelta)
+      const seen = { first: false }
+      const raw = await readSseResponse(response.body, options.onDelta, (stage) => {
+        if (!options.callId) return
+        if (stage === 'first' && !seen.first) { seen.first = true; trace(options.callId, 'first-chunk', `http=${response.status}`) }
+        else if (stage === 'done') trace(options.callId, 'done-marker', 'sse [DONE]')
+      })
+      if (options.callId) trace(options.callId, 'stream-end', `bytes=${raw.length}`)
+      return raw
     }
     return await response.text()
   } catch (error) {
@@ -495,7 +544,11 @@ async function fetchOnceWithSignal(url: string, apiKey: string, body: string, si
 }
 
 /** 桌面端 fetch 的真流式读法：边读 ReadableStream 边按行切 SSE，正文增量回给 onDelta。 */
-async function readSseResponse(stream: ReadableStream<Uint8Array>, onDelta: (text: string) => void): Promise<string> {
+async function readSseResponse(
+  stream: ReadableStream<Uint8Array>,
+  onDelta: (text: string) => void,
+  onStage?: (stage: 'first' | 'done') => void,
+): Promise<string> {
   const reader = stream.getReader()
   const decoder = new TextDecoder()
   const acc = new SseChatAccumulator()
@@ -503,8 +556,10 @@ async function readSseResponse(stream: ReadableStream<Uint8Array>, onDelta: (tex
   const feedLine = (rawLine: string) => {
     const line = rawLine.replace(/\r$/, '')
     if (!line.startsWith('data:')) return
-    const delta = acc.feed(line.slice(5).trim())
-    if (delta) onDelta(delta)
+    const payload = line.slice(5).trim()
+    const delta = acc.feed(payload)
+    if (delta) { onStage?.('first'); onDelta(delta) }
+    else if (payload === '[DONE]') onStage?.('done')
   }
   try {
     for (;;) {

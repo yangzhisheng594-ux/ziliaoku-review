@@ -145,4 +145,18 @@ class FloatingBallLogicTest {
     assertEquals("正文", FloatingBallLogic.sseContentDelta("{\"choices\":[{\"delta\":{\"reasoning_content\":\"想想\",\"content\":\"正文\"}}]}"))
     assertEquals("", FloatingBallLogic.sseContentDelta("{\"choices\":[{\"delta\":{\"reasoning_content\":\"想想\"}}]}"))
   }
+
+  @Test fun traceHelpersStaySingleLineAndSearchable() {
+    // callId：c + 36 进制毫秒 + 4 位小写尾巴，能和 TS 侧 newCallId 一样进 grep
+    val id = FloatingBallLogic.newCallId(1798208133077L, "ab12")
+    assertTrue(id.matches(Regex("^c[0-9a-z]{9,}$")))
+    assertTrue(id.endsWith("ab12"))
+    assertTrue(FloatingBallLogic.newCallId() != FloatingBallLogic.newCallId())
+    // 一行一条：换行/制表压成空格、连续空格合并、超长截断到 200 字，阶段与 callId 始终可检索
+    val line = FloatingBallLogic.traceLine("c1", "first-chunk", "a\nb\t\tc " + "x".repeat(400), 1798208133077L)
+    assertTrue(line.startsWith("[ZlkTrace] 1798208133077 c1 first-chunk a b c"))
+    assertFalse(line.contains("\n"))
+    assertEquals("[ZlkTrace] 1798208133077 - error", FloatingBallLogic.traceLine("", "error", "\n\n", 1798208133077L))
+    assertTrue(line.length <= "[ZlkTrace] ".length + 13 + 1 + 2 + 1 + 11 + 1 + 200)
+  }
 }

@@ -142,6 +142,8 @@ class FloatingBallService : Service() {
         private const val AI_PREFS = "zlk_class_ai"
         private const val KEY_ALIAS = "zlk_class_ai_key_v1"
         private const val TAG = "ZlkFloat"
+        /** 4.4.18：全链路阶段日志统一 tag，和 AiBridge / TS 侧同一套。 */
+        private const val TRACE_TAG = "ZlkTrace"
         private const val PANEL_SIZE_SCHEMA = 2
         // 与前端 localGateway.ts 同一套本机网关默认值（家里电脑 7777 面板 + Basalt）
         private const val DEFAULT_ENDPOINT = "http://192.168.1.101:7777/v1"
@@ -2758,6 +2760,7 @@ class FloatingBallService : Service() {
                 busy = false
                 streamingText = ""
                 if (turnId.isNotBlank()) prefs.edit().remove(KEY_PENDING_TURN).apply()
+                Log.d(TRACE_TAG, FloatingBallLogic.traceLine(if (turnId.isNotBlank()) "card-$turnId" else "card", "render-done", "chars=${reply.length}"))
                 addMessage("assistant", reply)
                 // 卡片还开着时给卡片让回焦点；球态（答完已收起）重新排静置计时
                 if (root != null && expanded) renderMessages() else scheduleIdle()
@@ -2905,8 +2908,12 @@ class FloatingBallService : Service() {
     ): String {
         // 主入口连不上就自动换本机网关的其它入口（局域网 ↔ 公网隧道），不把技术报错甩给用户
         val failures = ArrayList<Pair<String, String>>()
+        // 4.4.18 追踪：原生卡片链路每次调用一个 callId（有 turnId 就用它派生，渲染完成那一步也能对上）
+        val callId = if (turnId.isNotBlank()) "card-" + turnId else FloatingBallLogic.newCallId()
+        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "native-recv", "turn=${turnId.ifBlank { "-" }} chars=${userText.length} hist=${history.size} img=${imageDataUrl.isNotBlank()}"))
         for (candidate in FloatingBallLogic.gatewayCandidates(url)) {
             val label = FloatingBallLogic.gatewayLabel(candidate)
+            Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "entry", "label=$label host=$candidate"))
             // 已经往外吐过字再断：不能换入口重来（半截话会重头说一遍），直接如实告诉用户断在哪
             var delivered = false
             val attemptDelta: ((String) -> Unit)? = onDelta?.let { sink ->
@@ -2916,24 +2923,27 @@ class FloatingBallService : Service() {
             try {
                 // 4.4.4：问这一屏先带图发（多模态 content）；模型不认图（非 2xx）就退回纯文字 + 本机 OCR 文字
                 if (imageDataUrl.isNotBlank()) {
-                    val visionReply = requestChatOnce(candidate, cfg, system, userText, history, imageDataUrl, turnId, attemptDelta)
+                    val visionReply = requestChatOnce(candidate, cfg, system, userText, history, imageDataUrl, turnId, attemptDelta, callId + "v")
                     if (visionReply != null) return FloatingBallLogic.sanitizeReply(visionReply)
                     val ocrNote = if (ocrText.isNotBlank()) ocrText else "（没有识别出文字）"
                     val textOnly = userText + "\n\n（当前模型不能读图，只能依据刚才截图里本机 OCR 认出的文字回答；可能有个别错字：\n" + ocrNote + "\n）"
-                    val textReply = requestChatOnce(candidate, cfg, system, textOnly, history, "", turnId, attemptDelta)
+                    val textReply = requestChatOnce(candidate, cfg, system, textOnly, history, "", turnId, attemptDelta, callId + "t")
                     if (textReply != null) return FloatingBallLogic.sanitizeReply(textReply)
                 } else {
-                    val reply = requestChatOnce(candidate, cfg, system, userText, history, "", turnId, attemptDelta)
+                    val reply = requestChatOnce(candidate, cfg, system, userText, history, "", turnId, attemptDelta, callId)
                     if (reply != null) return FloatingBallLogic.sanitizeReply(reply)
                 }
                 failures.add(label to "接口报错")
+                Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "error", "label=$label http-not-2xx"))
             } catch (e: Throwable) {
                 // 不吞原因：地址 + 异常类进日志，人话原因汇总进「没连上」文案
                 failures.add(label to FloatingBallLogic.errorBrief(e))
+                Log.w(TRACE_TAG, FloatingBallLogic.traceLine(callId, "error", "label=$label type=${e.javaClass.simpleName} msg=${(e.message ?: "").take(120)} delivered=$delivered"))
                 Log.w(TAG, "chat candidate failed: $candidate (${e.javaClass.name}: ${e.message})")
                 if (delivered) return "回答到一半断了（$label${FloatingBallLogic.errorBrief(e)}），再问一次试试。"
             }
         }
+        Log.w(TRACE_TAG, FloatingBallLogic.traceLine(callId, "error", "all-failed " + failures.joinToString(";") { it.first + it.second }))
         return FloatingBallLogic.allFailedMessage(failures)
     }
 
@@ -2947,6 +2957,7 @@ class FloatingBallService : Service() {
         imageDataUrl: String,
         turnId: String = "",
         onDelta: ((String) -> Unit)? = null,
+        callId: String = "",
     ): String? {
         val userContent: Any = if (imageDataUrl.isNotBlank()) {
             JSONArray().apply {
@@ -2986,8 +2997,11 @@ class FloatingBallService : Service() {
         conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         if (turnId.isNotBlank()) conn.setRequestProperty("X-Zlk-Turn", turnId)
         if (cfg.apiKey.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer " + cfg.apiKey)
+        val t0 = System.currentTimeMillis()
+        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "post", "connectTimeout=${conn.connectTimeout}ms readTimeout=${conn.readTimeout}ms body=${body.length}B stream=$streamMode"))
         conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
         val code = conn.responseCode
+        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "headers", "http=$code ctype=${(conn.contentType ?: "-").take(60)} after=${System.currentTimeMillis() - t0}ms"))
         if (code !in 200..299) {
             conn.disconnect()
             return null
@@ -2996,18 +3010,27 @@ class FloatingBallService : Service() {
         if (streamMode && ctype.contains("text/event-stream")) {
             // P3 真流式：逐行读 SSE，正文增量即时回给界面；半路断流/超时由外层抛异常 → 「回答到一半断了」
             val sb = StringBuilder()
+            var chunks = 0
+            var sawDone = false
             conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
                 while (true) {
                     val line = reader.readLine() ?: break
+                    if (!sawDone && line.contains("[DONE]")) {
+                        sawDone = true
+                        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "done-marker", "chunks=$chunks after=${System.currentTimeMillis() - t0}ms"))
+                    }
                     val payload = FloatingBallLogic.ssePayload(line) ?: continue
                     val piece = FloatingBallLogic.sseContentDelta(payload)
                     if (piece.isNotEmpty()) {
+                        if (chunks == 0) Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "first-chunk", "after=${System.currentTimeMillis() - t0}ms"))
+                        chunks++
                         sb.append(piece)
                         onDelta?.invoke(piece)
                     }
                 }
             }
             conn.disconnect()
+            Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "stream-end", "chunks=$chunks done=$sawDone chars=${sb.length} total=${System.currentTimeMillis() - t0}ms"))
             return sb.toString().trim().ifBlank { "再说一次？" }.take(2000)
         }
         val response = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
@@ -3016,6 +3039,7 @@ class FloatingBallService : Service() {
             JSONObject(response).getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").optString("content", "")
         }.getOrDefault("")
+        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "stream-end", "non-stream bytes=${response.length} chars=${content.length} total=${System.currentTimeMillis() - t0}ms"))
         return content.trim().ifBlank { "再说一次？" }.take(2000)
     }
 }
