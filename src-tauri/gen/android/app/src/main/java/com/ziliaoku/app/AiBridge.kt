@@ -29,6 +29,10 @@ class AiBridge(
   private val trusted: () -> Boolean,
 ) {
   private val prefs = context.getSharedPreferences("zlk_class_ai", Context.MODE_PRIVATE)
+  /** 4.4.19：正在跑的连接，按 JS 回调 token 记，取消时直接 disconnect。 */
+  private val live = java.util.concurrent.ConcurrentHashMap<Int, HttpURLConnection>()
+  // 4.4.21：用户点停止的 token 记一下，收尾时不要把「自己掐断的连接」报成「没连上」。
+  private val cancelledTokens = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
   private fun secretKey(): SecretKey {
     val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -145,6 +149,18 @@ class AiBridge(
     android.util.Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, stage, detail))
   }
 
+  /** 4.4.19 规则4：取消就真的断开连接，不让旧请求占着电脑上的模型 slot。 */
+  @JavascriptInterface
+  fun cancel(token: Int) {
+    if (!trusted()) return
+    cancelledTokens.add(token)
+    val conn = live.remove(token)
+    if (conn != null) {
+      android.util.Log.d(TRACE_TAG, "[ZlkTrace] - cancel token=$token")
+      try { conn.disconnect() } catch (_: Throwable) { }
+    }
+  }
+
   private fun traceStage(callId: String, stage: String, detail: String = "") {
     if (callId.isBlank()) return
     android.util.Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, stage, detail))
@@ -166,10 +182,11 @@ class AiBridge(
       // 本机网关三个入口（公网隧道 / 家里局域网 / 回环）同一套 Key，主入口连不上就自动换下一个
       val failures = ArrayList<Pair<String, String>>()
       for (candidate in gatewayCandidates(url)) {
+        if (cancelledTokens.contains(token)) break // 4.4.21：用户已按停止，别再换下一个入口白撞
         val label = FloatingBallLogic.gatewayLabel(candidate)
         traceStage(cid, "entry", "label=$label host=$candidate delivered=$delivered")
         try {
-          val out = sendRequest(candidate, body, tid, cid) { payload ->
+          val out = sendRequest(candidate, body, tid, cid, token) { payload ->
             if (payload.isNotEmpty()) {
               delivered = true
               chunk(token, payload)
@@ -198,6 +215,12 @@ class AiBridge(
             break
           }
         }
+      }
+      if (cancelledTokens.remove(token)) {
+        // 4.4.21：这一轮是用户按停止掐断的，不是连不上。回一个明确的取消标记，界面据此显示「已停止」。
+        traceStage(cid, "cancelled", "user-stop")
+        finish(token, "ERR:cancelled")
+        return@Thread
       }
       if (!ok) {
         text = "ERR:" + FloatingBallLogic.allFailedMessage(failures)
@@ -247,26 +270,25 @@ class AiBridge(
     return if (code in 200..299) response else httpError(code, response)
   }
 
-  private fun gatewayCandidates(url: String): List<String> {
-    val bases = listOf("https://aijiayouzhan.com", "http://192.168.1.101:7777", "http://127.0.0.1:7777")
-    for (base in bases) {
-      if (url.startsWith("$base/")) {
-        val rest = url.substring(base.length)
-        return listOf(url) + bases.filter { it != base }.map { it + rest }
-      }
-    }
-    return listOf(url)
-  }
+  private fun gatewayCandidates(url: String): List<String> = FloatingBallLogic.gatewayCandidates(url)
 
   /** 发一次请求；网络层失败抛异常（调用方换入口），拿到 HTTP 响应则返回内容或简短错误（流式正常收尾返回空串）。 */
-  private fun sendRequest(url: String, body: String, turnId: String, callId: String = "", onChunk: ((String) -> Unit)?): String {
+  private fun sendRequest(
+    url: String,
+    body: String,
+    turnId: String,
+    callId: String = "",
+    token: Int = -1,
+    onChunk: ((String) -> Unit)?,
+  ): String {
     val target = URL(url)
     val scheme = target.protocol.lowercase()
     if (scheme != "http" && scheme != "https") return "ERR:暂时答不了，稍后再试。"
     if (body.length > 400_000) return "ERR:内容太长"
     val conn = target.openConnection() as HttpURLConnection
     conn.connectTimeout = FloatingBallLogic.connectTimeoutMs(url)
-    conn.readTimeout = 120_000
+    // 4.4.21：等响应头只给 20 秒（隧道会排队，不能让它拖 2 分钟）；拿到头之后才放宽到 120 秒给冷启动。
+    conn.readTimeout = FloatingBallLogic.HEADER_WAIT_MS
     conn.requestMethod = "POST"
     conn.doOutput = true
     conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -274,45 +296,48 @@ class AiBridge(
     val key = decrypt(prefs.getString("apiKeyEnc", "") ?: "")
     if (key.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer $key")
     val t0 = System.currentTimeMillis()
+    if (token >= 0) live[token] = conn
     traceStage(callId, "post", "connectTimeout=${conn.connectTimeout}ms readTimeout=${conn.readTimeout}ms body=${body.length}B")
-    conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
-    val code = conn.responseCode
-    val ctype = (conn.contentType ?: "").lowercase()
-    traceStage(callId, "headers", "http=$code ctype=${ctype.take(60)} after=${System.currentTimeMillis() - t0}ms")
-    if (code !in 200..299) {
-      val response = conn.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
-      conn.disconnect()
-      return httpError(code, response)
-    }
-    if (onChunk != null && ctype.contains("text/event-stream")) {
-      // P3 真流式：逐行读 SSE，把每行 data 负载推给网页；半路断流/超时会抛异常，由上层报「回答到一半断了」
-      var chunks = 0
-      var firstAt = 0L
-      var sawDone = false
-      conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
-        while (true) {
-          val line = reader.readLine() ?: break
-          if (!sawDone && line.contains("[DONE]")) {
-            sawDone = true
-            traceStage(callId, "done-marker", "chunks=$chunks after=${System.currentTimeMillis() - t0}ms")
-          }
-          val payload = FloatingBallLogic.ssePayload(line) ?: continue
-          if (chunks == 0) {
-            firstAt = System.currentTimeMillis()
-            traceStage(callId, "first-chunk", "after=${firstAt - t0}ms payload=${payload.length}B")
-          }
-          chunks++
-          onChunk(payload)
-        }
+    try {
+      conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
+      val code = conn.responseCode
+      val ctype = (conn.contentType ?: "").lowercase()
+      traceStage(callId, "headers", "http=$code ctype=${ctype.take(60)} after=${System.currentTimeMillis() - t0}ms")
+      if (code !in 200..299) {
+        val response = conn.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+        return httpError(code, response)
       }
+      conn.readTimeout = 120_000
+      if (onChunk != null && ctype.contains("text/event-stream")) {
+        var firstAt = 0L
+        var chunks = 0
+        val result = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+          FloatingBallLogic.readSse(
+            readLine = { reader.readLine() },
+            onPayload = { payload ->
+              if (chunks == 0) {
+                firstAt = System.currentTimeMillis()
+                traceStage(callId, "first-chunk", "after=${firstAt - t0}ms payload=${payload.length}B")
+              }
+              chunks++
+              onChunk(payload)
+            },
+            onLine = { line ->
+              if (line.contains("[DONE]")) traceStage(callId, "done-marker", "chunks=$chunks after=${System.currentTimeMillis() - t0}ms")
+            },
+            beforeFirstMs = 120_000,
+          )
+        }
+        traceStage(callId, "stream-end", "chunks=${result.chunks} done=${result.sawDone} total=${System.currentTimeMillis() - t0}ms")
+        return ""
+      }
+      val response = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+      traceStage(callId, "stream-end", "non-stream bytes=${response.length} total=${System.currentTimeMillis() - t0}ms")
+      return response
+    } finally {
       conn.disconnect()
-      traceStage(callId, "stream-end", "chunks=$chunks done=$sawDone total=${System.currentTimeMillis() - t0}ms")
-      return ""
+      if (token >= 0) live.remove(token)
     }
-    val response = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-    conn.disconnect()
-    traceStage(callId, "stream-end", "non-stream bytes=${response.length} total=${System.currentTimeMillis() - t0}ms")
-    return response
   }
 
   private companion object {

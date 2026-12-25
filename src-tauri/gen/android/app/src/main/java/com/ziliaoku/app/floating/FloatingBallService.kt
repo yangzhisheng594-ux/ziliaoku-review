@@ -2991,7 +2991,8 @@ class FloatingBallService : Service() {
         if (scheme != "http" && scheme != "https") return null
         val conn = target.openConnection() as HttpURLConnection
         conn.connectTimeout = FloatingBallLogic.connectTimeoutMs(url)
-        conn.readTimeout = 120_000
+        // 4.4.21：等响应头只给 20 秒（隧道会排队，不能让它拖 2 分钟）；拿到头之后才放宽到 120 秒给冷启动。
+        conn.readTimeout = FloatingBallLogic.HEADER_WAIT_MS
         conn.requestMethod = "POST"
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -3006,31 +3007,32 @@ class FloatingBallService : Service() {
             conn.disconnect()
             return null
         }
+        conn.readTimeout = 120_000
         val ctype = (conn.contentType ?: "").lowercase()
         if (streamMode && ctype.contains("text/event-stream")) {
-            // P3 真流式：逐行读 SSE，正文增量即时回给界面；半路断流/超时由外层抛异常 → 「回答到一半断了」
+            // 4.4.19：真流式，和窗口链路共用同一份读取规则（[DONE] 即收尾 / 保活不算进展 / 按无内容时长判死）
             val sb = StringBuilder()
             var chunks = 0
-            var sawDone = false
-            conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    if (!sawDone && line.contains("[DONE]")) {
-                        sawDone = true
-                        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "done-marker", "chunks=$chunks after=${System.currentTimeMillis() - t0}ms"))
-                    }
-                    val payload = FloatingBallLogic.ssePayload(line) ?: continue
-                    val piece = FloatingBallLogic.sseContentDelta(payload)
-                    if (piece.isNotEmpty()) {
-                        if (chunks == 0) Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "first-chunk", "after=${System.currentTimeMillis() - t0}ms"))
-                        chunks++
-                        sb.append(piece)
-                        onDelta?.invoke(piece)
-                    }
-                }
+            val result = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                FloatingBallLogic.readSse(
+                    readLine = { reader.readLine() },
+                    onPayload = { payload ->
+                        val piece = FloatingBallLogic.sseContentDelta(payload)
+                        if (piece.isNotEmpty()) {
+                            if (chunks == 0) Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "first-chunk", "after=${System.currentTimeMillis() - t0}ms"))
+                            chunks++
+                            sb.append(piece)
+                            onDelta?.invoke(piece)
+                        }
+                    },
+                    onLine = { line ->
+                        if (line.contains("[DONE]")) Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "done-marker", "chunks=$chunks after=${System.currentTimeMillis() - t0}ms"))
+                    },
+                    beforeFirstMs = 120_000,
+                )
             }
+            Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "stream-end", "chunks=${result.chunks} done=${result.sawDone} chars=${sb.length} total=${System.currentTimeMillis() - t0}ms"))
             conn.disconnect()
-            Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "stream-end", "chunks=$chunks done=$sawDone chars=${sb.length} total=${System.currentTimeMillis() - t0}ms"))
             return sb.toString().trim().ifBlank { "再说一次？" }.take(2000)
         }
         val response = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }

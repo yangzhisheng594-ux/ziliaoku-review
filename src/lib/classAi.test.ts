@@ -262,6 +262,36 @@ describe('classAi request flow', () => {
     expect(JSON.parse(raw).choices[0].message.content).toBe('甲乙')
   })
 
+  it('4.4.19 见到 [DONE] 就收尾，不等服务器关连接', async () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => { store.set(key, value) },
+      },
+    })
+    const enc = new TextEncoder()
+    let cancelled = false
+    // 模拟隧道：发完 [DONE] 后连接一直挂着不关
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"好"}}]}\n\n'))
+        controller.enqueue(enc.encode('data: [DONE]\n\n'))
+      },
+      pull() { return new Promise<void>(() => { /* 永不结束 */ }) },
+      cancel() { cancelled = true },
+    })
+    const fetchMock = vi.fn(async () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    writeClassAiConfig({ endpoint: 'http://127.0.0.1:7777/v1', model: 'qwen35', apiKey: 'gw-key' })
+    const deltas: string[] = []
+    const { raw } = await callRawChatCompletion({ messages: [{ role: 'user', content: '你好' }] }, undefined, { onDelta: d => deltas.push(d) })
+    expect(deltas).toEqual(['好'])
+    expect(JSON.parse(raw).choices[0].message.content).toBe('好')
+    // 提前收尾要把底层流放掉，不能干等 EOF
+    expect(cancelled).toBe(true)
+  })
+
   it('P2 原生 GET：走 ZlkAi.get 并回调取回轮次存档', async () => {
     const host: Record<string, unknown> = {
       ZlkAi: {

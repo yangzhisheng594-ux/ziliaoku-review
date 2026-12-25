@@ -138,9 +138,13 @@ object FloatingBallLogic {
     }
   }
 
-  /** 本机网关三个入口（公网隧道 / 家里局域网 / 回环）同一套 Key；主入口连不上时按顺序换下一个。 */
+  /**
+   * 本机网关三个入口（家里局域网 / 公网隧道 / 回环）同一套 Key；主入口连不上时按顺序换下一个。
+   * 4.4.21：局域网排第一。公网隧道实测会给请求排队（真机 00:13:04 那轮 52 秒还没到网关），
+   * 在家却先绕公网等于自找「一直转圈」；离开 Wi-Fi 时局域网 1.5 秒就连不上，代价很小。
+   */
   fun gatewayCandidates(url: String): List<String> {
-    val bases = listOf("https://aijiayouzhan.com", "http://192.168.1.101:7777", "http://127.0.0.1:7777")
+    val bases = listOf("http://192.168.1.101:7777", "https://aijiayouzhan.com", "http://127.0.0.1:7777")
     val u = url.trim()
     for (base in bases) {
       if (u.startsWith("$base/")) {
@@ -167,6 +171,13 @@ object FloatingBallLogic {
 
   /** 连接超时：公网隧道要过 Cloudflare 边缘 + TLS 握手（实测 0.5–3 秒），给 15 秒；局域网/本机 4 秒，离开 Wi-Fi 时不用干等。 */
   fun connectTimeoutMs(url: String): Int = if (url.trim().lowercase().startsWith("https://")) 15_000 else 1_500
+
+  /**
+   * 4.4.21：等响应头最多 20 秒。公网隧道会把请求排队（实测 52 秒都没送到网关），
+   * 原来等头也吃 readTimeout=120 秒，用户就只能干看「还在想」两分钟。
+   * 这段只兜「要头」，拿到头之后按多久没字节算（冷启动仍给 120 秒）。
+   */
+  const val HEADER_WAIT_MS: Int = 20_000
 
   /** 这一路的返回算不算失败：sendRequest 用 "ERR:…" 表达 HTTP 层失败，不能当成功直接 break。 */
   fun isEntryFailure(text: String): Boolean = text.startsWith("ERR:")
@@ -277,5 +288,65 @@ object FloatingBallLogic {
     val d = detail.replace(Regex("[\\r\\n\\t]+"), " ").replace(Regex(" {2,}"), " ").trim().take(200)
     val id = callId.ifBlank { "-" }
     return "[ZlkTrace] $now $id ${stage.ifBlank { "-" }}" + if (d.isNotEmpty()) " $d" else ""
+  }
+
+  /**
+   * 4.4.19 流式停顿看门狗（学 Mika：保活不算进展）。
+   * 只有带内容的 data 行（以及电脑端明确说「模型已就绪」的 zlk-ready 标记）算进展；
+   * 注释行、空行、event/id/retry 行这类保活最多把等待撑到 limit，超时就当网络超时处理（换入口/重试），不再无限干等。
+   * 首块之前给 [beforeFirstMs]（家里 35B 冷启动实测会到 60 秒，保活由网关每 5 秒发一次，所以这里给 120 秒），出字之后只给 [afterFirstMs]。
+   */
+  class SseWatch(
+    private val beforeFirstMs: Long = 120_000L,
+    private val afterFirstMs: Long = 15_000L,
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+  ) {
+    private var lastAt = now()
+    private var sawData = false
+    val limitMs: Long get() = if (sawData) afterFirstMs else beforeFirstMs
+    fun onData() { lastAt = now(); sawData = true }
+    fun idleMs(): Long = now() - lastAt
+    fun overLimit(): Boolean = limitMs > 0 && idleMs() > limitMs
+  }
+
+  data class SseReadResult(val chunks: Int, val chars: Int, val sawDone: Boolean, val elapsedMs: Long)
+
+  /**
+   * 4.4.19 读 SSE（两条链路共用，纯逻辑可单测）：
+   * 1) 见到 data: [DONE] 立刻收尾，不等对端关连接（隧道常常发完终态还静默挂着）；
+   * 2) 只有真内容算进展，只来保活就按 SseWatch 判超时；
+   * 3) 超时按「多久没有新内容」算，不按整轮总时长；
+   * 4) 取消由调用方 disconnect 连接（本函数读到 null/异常自然退出）。
+   */
+  fun readSse(
+    readLine: () -> String?,
+    onPayload: (String) -> Unit,
+    beforeFirstMs: Long = 120_000L,
+    afterFirstMs: Long = 15_000L,
+    now: () -> Long = { System.nanoTime() / 1_000_000 },
+    onLine: ((String) -> Unit)? = null,
+  ): SseReadResult {
+    val started = now()
+    val watch = SseWatch(beforeFirstMs, afterFirstMs, now)
+    var chunks = 0
+    var chars = 0
+    var sawDone = false
+    while (true) {
+      val line = readLine() ?: break
+      onLine?.invoke(line)
+      val trimmed = line.trim()
+      if (trimmed == "data: [DONE]") { sawDone = true; break }
+      if (trimmed.contains("zlk-ready")) watch.onData()
+      val payload = ssePayload(line)
+      if (payload == null) {
+        if (watch.overLimit()) throw java.net.SocketTimeoutException("SSE 停住 ${watch.idleMs() / 1000} 秒没有新内容（只收到保活）")
+        continue
+      }
+      watch.onData()
+      chunks++
+      chars += payload.length
+      onPayload(payload)
+    }
+    return SseReadResult(chunks, chars, sawDone, now() - started)
   }
 }

@@ -1,6 +1,6 @@
 # 代码审查说明（给 Claude）
 
-本仓库是资料哭 Android 端 Personal Agent 链路在 2026-12-25 的完整代码快照（版本 4.4.18，含尚未提交进主仓库的 4.4.15–4.4.18 修复）。网关 API Key 已替换为 REDACTED_FOR_REVIEW。
+本仓库是资料哭 Android 端 Personal Agent 链路在 2026-12-26 的完整代码快照（版本 **4.4.21**，含 4.4.15–4.4.21 修复）。网关 API Key 已替换为 REDACTED_FOR_REVIEW。
 
 ## 链路
 手机(OkHttp) → 家里 Windows 电脑网关（7777）→ Basalt 引擎（18080）→ Qwen4-35B-A3B，单 slot，冷启动 28–33 秒。
@@ -57,3 +57,17 @@
 问题定位方法：`adb logcat -s ZlkTrace:V` 抓一轮，按 callId 排序，看时间断在哪个阶段之间。
 
 已知未打点：原生卡片的「首帧上屏」只到 stream-end 后一次 render-done，没有逐帧记录；网关 `E:\LocalModels\_panel\controller.py` 不在本仓库。
+## 4.4.19–4.4.21 已改并真机验收（审查时请判断这些修法是否根治，还是只是绕）
+
+| 版本 | 改动 | 真机证据 |
+| --- | --- | --- |
+| 4.4.19 | 等响应头 20s 封顶（AiBridge / FloatingBallService / FloatingBallLogic 三处）；拿到头后 readTimeout 恢复 120s | 冷启动 headers 2.5–5.7s，first-chunk 36s 不被误杀 |
+| 4.4.20 | SSE 读到 `[DONE]` 即收尾不再等 EOF；保活 `: zlk-wait` 按「无进展」计数 | 长回答 53 chunks、106s、done=true |
+| 4.4.21 | 入口顺序改 局域网 → 公网 → 回环；停止/发送/清空按钮补 stopPropagation；取消后原生循环立即 break 不再试下一入口 | 点停止：`stop-tap` → `cancel token=1` → 原生 `cancelled user-stop` → 界面「已停止。」；取消后无多余入口重试 |
+| 网关侧（不在本仓库） | 加载期每 2s 发 `: zlk-wait`；客户端断开立即关上游（`CLIENT ABORT`）；面板重启同模型接管不重载 | 客户端断开后 7s 记 CLIENT ABORT，下一问 first-content 1064ms |
+
+仍存在、请重点判断的疑点：
+1. 公网隧道在模型加载期会把请求排队（实测请求迟到 125 秒才到网关），这是改成局域网优先的原因；但出门只有公网时，这个排队是否还有更稳的绕法？
+2. 取消发生在「已拿到响应头、未出字」时，本轮已加 break；但 WebView 侧 `signal.aborted` 与原生 token 是两套状态，是否应合并成一条取消链？
+3. 原生悬浮卡（FloatingBallService）没有用户取消入口，是否必须补？
+4. 上下文每次带 21 条历史 + 25 个 tools（约 15KB），冷启动 prefill 8s；是否该做历史裁剪/工具按需下发？

@@ -18,8 +18,10 @@ export const LOCAL_GATEWAY_MODELS = [
 
 /** 网关的三个主机入口；顺序 = 主入口失联时的换路优先级（公网最稳，放最前）。 */
 const GATEWAY_BASES = [
-  'https://aijiayouzhan.com',
+  // 4.4.21：局域网排第一。公网隧道实测会给请求排队（真机 52 秒还没送到网关），
+  // 在家先绕公网只会更慢；出门时局域网 1.5 秒连不上就换下一个。
   'http://192.168.1.101:7777',
+  'https://aijiayouzhan.com',
   'http://127.0.0.1:7777',
 ]
 

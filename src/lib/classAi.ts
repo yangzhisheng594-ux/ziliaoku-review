@@ -31,6 +31,8 @@ type ZlkAiBridge = {
   get?(url: string, token: number): void
   /** 4.4.18：把 JS 侧阶段日志落到 logcat（tag=ZlkTrace）。 */
   trace?(callId: string, stage: string, detail: string): void
+  /** 4.4.19 规则4：取消时真的断开连接，别让旧请求占着电脑上的模型。 */
+  cancel?(token: number): void
 }
 
 /** 一次原生请求的选项：真流式增量回调 + P2 轮次存档 id + 4.4.18 追踪 callId。 */
@@ -294,7 +296,7 @@ function ensureNativeCallback() {
   }
 }
 
-function nativeRequest(bridge: ZlkAiBridge, url: string, body: string, options?: RawChatOptions): Promise<string> {
+function nativeRequest(bridge: ZlkAiBridge, url: string, body: string, options?: RawChatOptions, signal?: AbortSignal): Promise<string> {
   ensureNativeCallback()
   const token = ++nativeSeq
   return new Promise<string>((resolve, reject) => {
@@ -307,9 +309,15 @@ function nativeRequest(bridge: ZlkAiBridge, url: string, body: string, options?:
       }, REQUEST_TIMEOUT_MS + 5000)
     }
     arm()
+    // 4.4.19 规则4：界面一取消就断开原生连接（旧请求不再占着电脑上的单 slot）
+    const onAbort = () => { try { bridge.cancel?.(token) } catch { /* 老安装包没有 cancel */ } }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const settle = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort) }
     pendingNative.set(token, {
-      resolve: value => { clearTimeout(timer); resolve(value) },
-      reject: error => { clearTimeout(timer); reject(error) },
+      // 4.4.21：用户点了停止 → 原生那头会以「连接被自己掐断」的异常收尾，不能把它当「没连上」报给用户。
+      // 取消信号一旦在，任何 resolve/reject 都统一按「已取消」处理，界面才会显示「已停止」而不是红字。
+      resolve: value => { settle(); if (signal?.aborted) reject(new Error('已取消本次请求')); else resolve(value) },
+      reject: error => { settle(); if (signal?.aborted) reject(new Error('已取消本次请求')); else reject(error) },
       stream: options?.onDelta ? new SseChatAccumulator() : undefined,
       onDelta: options?.onDelta,
       keepAlive: () => { clearTimeout(timer); arm() },
@@ -459,7 +467,7 @@ export async function callRawChatCompletion(
   if (bridge) {
     // 安卓原生桥走 Keystore 里的 apiKey 与原生回调表，无需在这里处理 signal（循环层用 epoch 作废过期响应）
     try {
-      return { raw: await nativeRequest(bridge, url, body, traceOptions) }
+      return { raw: await nativeRequest(bridge, url, body, traceOptions, signal) }
     } catch (error) {
       trace(callId, 'error', `native ${errorDetail(error)}`)
       throw error
@@ -553,16 +561,18 @@ async function readSseResponse(
   const decoder = new TextDecoder()
   const acc = new SseChatAccumulator()
   let buffer = ''
+  let sawDone = false
   const feedLine = (rawLine: string) => {
     const line = rawLine.replace(/\r$/, '')
     if (!line.startsWith('data:')) return
     const payload = line.slice(5).trim()
+    // 4.4.19 规则1：见到 [DONE] 就是终态，不再等连接关闭（隧道常发完终态还挂着）
+    if (payload === '[DONE]') { sawDone = true; onStage?.('done'); return }
     const delta = acc.feed(payload)
     if (delta) { onStage?.('first'); onDelta(delta) }
-    else if (payload === '[DONE]') onStage?.('done')
   }
   try {
-    for (;;) {
+    while (!sawDone) {
       const { done, value } = await reader.read()
       if (done) break
       buffer += decoder.decode(value, { stream: true })
@@ -573,8 +583,10 @@ async function readSseResponse(
         cut = buffer.indexOf('\n')
       }
     }
-    if (buffer) feedLine(buffer)
+    if (!sawDone && buffer) feedLine(buffer)
   } finally {
+    // 提前收尾时把底层流也放掉，别占着连接
+    if (sawDone) { try { await reader.cancel() } catch { /* ignore */ } }
     try { reader.releaseLock() } catch { /* ignore */ }
   }
   return acc.toCompletionJson()

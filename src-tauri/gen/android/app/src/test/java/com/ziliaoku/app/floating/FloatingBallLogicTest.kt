@@ -147,7 +147,6 @@ class FloatingBallLogicTest {
   }
 
   @Test fun traceHelpersStaySingleLineAndSearchable() {
-    // callId：c + 36 进制毫秒 + 4 位小写尾巴，能和 TS 侧 newCallId 一样进 grep
     val id = FloatingBallLogic.newCallId(1798208133077L, "ab12")
     assertTrue(id.matches(Regex("^c[0-9a-z]{9,}$")))
     assertTrue(id.endsWith("ab12"))
@@ -158,5 +157,100 @@ class FloatingBallLogicTest {
     assertFalse(line.contains("\n"))
     assertEquals("[ZlkTrace] 1798208133077 - error", FloatingBallLogic.traceLine("", "error", "\n\n", 1798208133077L))
     assertTrue(line.length <= "[ZlkTrace] ".length + 13 + 1 + 2 + 1 + 11 + 1 + 200)
+  }
+
+  @Test fun readSseStopsAtDoneWithoutWaitingForEof() {
+    // 隧道常见：发完 [DONE] 不关连接。必须见到终态就收，绝不能再读下一行
+    val lines = ArrayDeque(listOf(
+      "data: {\"choices\":[{\"delta\":{\"content\":\"甲\"}}]}",
+      "",
+      "data: [DONE]",
+    ))
+    var reads = 0
+    val out = StringBuilder()
+    val result = FloatingBallLogic.readSse(
+      readLine = { reads++; if (lines.isEmpty()) error("不该再读：已经到 [DONE] 了") else lines.removeFirst() },
+      onPayload = { out.append(it) },
+      now = { 0L },
+    )
+    assertEquals(1, result.chunks)
+    assertTrue(result.sawDone)
+    assertEquals(3, reads) // 读了三行就停；如果读第四行，上面的 readLine 会抛「不该再读」
+    assertTrue(out.startsWith("{\"choices\""))
+  }
+
+  @Test fun readSseTreatsKeepAliveAsNoProgress() {
+    // 只发保活（注释/空行）：按「多久没内容」判超时，不能无限等
+    var t = 0L
+    val lines = ArrayDeque(listOf(": zlk-loading", "", ": ping", "", ": ping", "", ": ping", "", ": ping"))
+    var thrown: Throwable? = null
+    try {
+      FloatingBallLogic.readSse(
+        readLine = { t += 12_000; if (lines.isEmpty()) null else lines.removeFirst() },
+        onPayload = { },
+        beforeFirstMs = 45_000,
+        now = { t },
+      )
+    } catch (e: Throwable) { thrown = e }
+    assertTrue(thrown is java.net.SocketTimeoutException)
+  }
+
+  @Test fun readSseAcceptsColdStartThenData() {
+    // 首块之前允许长等待（35B 冷启动 28–33 秒），zlk-ready 与真内容都算进展
+    var t = 0L
+    val lines = ArrayDeque(listOf(
+      ": zlk-loading", "",
+      ": zlk-ready", "",
+      "data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}", "",
+      "data: [DONE]",
+    ))
+    val result = FloatingBallLogic.readSse(
+      readLine = { t += 3_000; if (lines.isEmpty()) null else lines.removeFirst() },
+      onPayload = { },
+      beforeFirstMs = 45_000,
+      afterFirstMs = 15_000,
+      now = { t },
+    )
+    assertEquals(1, result.chunks)
+    assertTrue(result.sawDone)
+  }
+
+  @Test fun readSseSurvivesSixtySecondColdStartWithKeepAlive() {
+    // 实测 4.4.18：冷启动 first-chunk 到 60.6 秒。网关每 5 秒发一条 : zlk-wait，读到就证明连接活着，
+    // 120 秒的首块容忍必须撑住这种真实冷启动，不能在中途把还在加载的模型掐了。
+    var t = 0L
+    val lines = ArrayDeque(listOf(": zlk-loading", ""))
+    repeat(11) { lines.addAll(listOf(": zlk-wait", "")) }
+    lines.addAll(listOf(
+      ": zlk-ready", "",
+      "data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}", "",
+      "data: [DONE]",
+    ))
+    val result = FloatingBallLogic.readSse(
+      readLine = { t += 5_000; if (lines.isEmpty()) null else lines.removeFirst() },
+      onPayload = { },
+      now = { t },
+    )
+    assertEquals(1, result.chunks)
+    assertTrue(result.sawDone)
+  }
+
+  @Test fun gatewayCandidatesTryLanBeforeTunnel() {
+    // 4.4.21：真机抓到公网隧道会给请求排队（52 秒还没送到网关）。手机已经选局域网时，
+    // 换路顺序必须是 局域网 → 公网 → 回环，不能把公网插在局域网前面。
+    val list = FloatingBallLogic.gatewayCandidates("http://192.168.1.101:7777/v1/chat/completions")
+    assertEquals(
+      listOf(
+        "http://192.168.1.101:7777/v1/chat/completions",
+        "https://aijiayouzhan.com/v1/chat/completions",
+        "http://127.0.0.1:7777/v1/chat/completions",
+      ),
+      list,
+    )
+  }
+
+  @Test fun headerWaitIsTwentySeconds() {
+    // 等响应头不能吃 120 秒冷启动预算：隧道排队时要在 20 秒内换路，用户不用干等两分钟。
+    assertEquals(20_000, FloatingBallLogic.HEADER_WAIT_MS)
   }
 }

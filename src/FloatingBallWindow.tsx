@@ -638,6 +638,12 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
         }),
       })
       if (abortRef.current === myController) {
+        // 4.4.21：用户已经按了停止：这一轮不管原生回什么，都算「已停止」，不要显示成「没连上」。
+        if (myController.signal.aborted) {
+          trace(lastCallIdRef.current || turnId || 'turn', 'render-done', `stop=cancelled steps=${result.steps} chars=0 turn=${Date.now() - turnStartedAt}ms`)
+          setMsgs(prev => [...prev, { id: `stop-${Date.now()}`, role: 'assistant', text: '已停止。' }])
+          return
+        }
         const replyText = sanitizeFloatingReply(result.replyText)
         // 4.4.18：本轮从提问到上屏的总耗时与结果，和 callId 日志对得上
         trace(lastCallIdRef.current || turnId || 'turn', 'render-done', `stop=${result.stopReason} steps=${result.steps} chars=${replyText.length} turn=${Date.now() - turnStartedAt}ms`)
@@ -675,6 +681,7 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
   }
 
   const stopTurn = () => {
+    trace(lastCallIdRef.current || 'turn', 'stop-tap', `busy=${busy}`)
     resumeAbortRef.current = true
     gateRef.current.cancel()
     abortRef.current?.abort()
@@ -989,13 +996,13 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
             style={canDictate ? { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as React.CSSProperties : undefined}
           />
           {busy
-            ? <button type="button" className="fb-send is-stop" aria-label="停止" onClick={stopTurn}><Square size={13} /></button>
-            : <button type="button" className="fb-send" aria-label="发送" disabled={!input.trim()} onClick={() => void send()}><Send size={14} /></button>}
+            ? <button type="button" className="fb-send is-stop" aria-label="停止" onPointerDown={e => e.stopPropagation()} onClick={stopTurn}><Square size={13} /></button>
+            : <button type="button" className="fb-send" aria-label="发送" disabled={!input.trim()} onPointerDown={e => e.stopPropagation()} onClick={() => void send()}><Send size={14} /></button>}
         </div>
 
         {msgs.length > 0 && (
           <div className="fb-foot-links">
-            <button type="button" onClick={() => { setMsgs([]); persistHistory([]); gateRef.current.clearSessionApprovals() }}>清空对话</button>
+            <button type="button" onPointerDown={e => e.stopPropagation()} onClick={() => { setMsgs([]); persistHistory([]); gateRef.current.clearSessionApprovals() }}>清空对话</button>
           </div>
         )}
 
