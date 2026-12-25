@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 右下角缩放提示弧：跟录音悬浮字幕同款圆弧，半透明、纯视觉，热区在代码里 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="28"
+    android:viewportHeight="28">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M23,8 A15,15 0 0 1 8,23"
+        android:strokeColor="#738F8D84"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round" />
+</vector>

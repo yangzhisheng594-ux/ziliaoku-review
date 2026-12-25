@@ -1,0 +1,243 @@
+/**
+ * 手机端专用样式：只在 ≤760px 生效，桌面端一个字都不改。
+ *
+ * 参照 GoodNotes 的移动端思路，不是把桌面版缩小：
+ *   1. 阅读时全屏，没有外壳顶栏和底部 tabbar 抢空间；
+ *   2. 工具栏收成一条可横滑的悬浮药丸，触控区 ≥ 42px；
+ *   3. 缩略图不再常驻占宽，点按钮才从底部升起；
+ *   4. 画布上下不留死白，左右没有挡字的翻页箭头。
+ * 这一层最后加载，前面的历史样式一律不删——桌面端还要用。
+ */
+
+@media (max-width: 760px) {
+  /* ───────── 阅读器：占满全屏 ───────── */
+  .reader-shell {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-40);
+    width: 100vw;
+    height: 100dvh;
+  }
+
+  .reader-topbar {
+    height: calc(52px + var(--safe-top, 0px));
+    flex-basis: auto;
+    padding: var(--safe-top, 0px) 4px 0;
+    gap: 2px;
+    background: var(--c-fff);
+  }
+  .reader-topbar .icon-button { width: 40px; height: 40px; }
+  .reader-title { padding: 0 2px; }
+  .reader-title b { font-size: calc(13px * var(--fs-m, 1)); max-width: 44vw; }
+  .reader-title small { display: none; }
+  .reader-note { display: none; }
+  .reader-finish { height: 32px; padding: 0 11px; font-size: calc(12px * var(--fs-s, 1)); border-radius: 999px; }
+
+  /* 左侧竖排图标在手机上只占宽度 */
+  .reader-shell .reader-rail { display: none !important; }
+  .reader-shell .reader-content { padding: 0 !important; overflow: hidden; }
+
+  /* ───────── PDF ───────── */
+  .pdf-reader { display: block; height: 100%; max-width: none; }
+  .pdf-workspace { height: 100%; }
+
+  /* 缩略图默认不占位；点顶部按钮才从底部升起，横滑浏览 */
+  .pdf-reader .pdf-thumbnails { display: none; }
+  .pdf-reader:not(.thumbs-hidden) .pdf-thumbnails {
+    display: flex;
+    position: absolute;
+    z-index: var(--z-30);
+    left: 0;
+    right: 0;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    width: auto;
+    height: 104px;
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: var(--c-rgba-255-255-255-98);
+    border-top: 1px solid var(--c-e6eaee);
+    box-shadow: 0 -6px 20px var(--c-rgba-20-30-40-10);
+  }
+  .pdf-reader:not(.thumbs-hidden) .pdf-thumb { flex: 0 0 64px; height: 88px; }
+
+  /* 顶部工具条：一行装得下 */
+  .pdf-reader .pdf-toolbar {
+    height: 40px;
+    flex-basis: 40px;
+    padding: 0 6px;
+    gap: 6px;
+    justify-content: space-between;
+  }
+  .pdf-reader .pdf-page-nav { gap: 2px; }
+  .pdf-reader .pdf-page-nav button { width: 30px; height: 30px; }
+  .pdf-reader .pdf-page-nav input { width: 42px; height: 28px; font-size: calc(13px * var(--fs-m, 1)); }
+  .pdf-reader .pdf-mode-switch button { height: 28px; padding: 0 7px; font-size: calc(11px * var(--fs-s, 1)); }
+  .pdf-reader .pdf-zoom { display: none; }
+  .pdf-reader .pdf-thumbs-toggle { width: 32px; height: 32px; }
+
+  /* 画布内边距已统一到 WeReadAlign.css 的 .pdf-reader .pdf-stage，这里不再覆写 */
+  .pdf-reader .pdf-side-button { display: none; }
+
+  /* 底部工具条：悬浮药丸，单行横滑，大触控 */
+  .pdf-reader .pdf-bottom-controls {
+    left: 6px;
+    right: 6px;
+    bottom: calc(6px + env(safe-area-inset-bottom));
+    transform: none;
+    max-width: none;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 5px 8px;
+    border-radius: 999px;
+    overflow-x: auto;
+    white-space: nowrap;
+    box-shadow: 0 6px 22px var(--c-rgba-20-30-40-16);
+  }
+  .pdf-reader .pdf-bottom-controls button { flex-shrink: 0; }
+  .pdf-reader .pdf-bottom-controls .pdf-tool-button { width: 42px; height: 42px; flex: 0 0 42px; }
+  .pdf-reader .pdf-bottom-controls .pdf-color-swatch { width: 24px; height: 24px; flex: 0 0 24px; margin: 0 4px; }
+  /* 页码顶部已经有，粗细用默认值，省出来的位置给工具和颜色 */
+  .pdf-reader .pdf-bottom-controls .pdf-pager { display: none; }
+  .pdf-reader .pdf-bottom-controls .pdf-stroke-width { display: none; }
+
+  /* ───────── 真题社区：卡片和按钮按手机重排 ───────── */
+  .exam-head h1 { font-size: var(--wr-fs-24); }
+  .exam-head p { font-size: calc(12px * var(--fs-s, 1)); line-height: 1.6; }
+  .exam-head-actions .button { height: 38px; padding: 0 12px; font-size: calc(13px * var(--fs-m, 1)); }
+  .exam-tabs button { min-height: 42px; font-size: calc(14px * var(--fs-m, 1)); }
+  .exam-card { padding: 12px; gap: 10px; }
+  .exam-card-main b { font-size: calc(15px * var(--fs-m, 1)); line-height: 1.5; }
+  .exam-card-main small, .exam-card-main span { font-size: calc(12px * var(--fs-s, 1)); line-height: 1.55; }
+  .exam-card-actions { gap: 8px; flex-wrap: wrap; }
+  .exam-card-actions button { min-height: 38px; }
+  .exam-card-actions > button[aria-label] { min-width: 44px; }
+  .exam-toolbar .search-box { height: 42px; }
+  .exam-toolbar .search-box input { font-size: calc(14px * var(--fs-m, 1)); }
+  .exam-toolbar .button { height: 42px; font-size: calc(13px * var(--fs-m, 1)); }
+  .exam-form-grid { grid-template-columns: 1fr; }
+  .exam-form .field-label input, .exam-form .field-label select { height: 42px; font-size: calc(14px * var(--fs-m, 1)); }
+  .exam-file-row .button { height: 40px; }
+
+  /* ───────── 通用：手机上小于 12px 的字看不清 ───────── */
+  .personal-page .me-list-text small,
+  .personal-page .me-duo-text small,
+  .document-info span,
+  .cover-title { font-size: calc(11px * var(--fs-s, 1)); }
+  .page-heading p, .shelf-card small { font-size: calc(12px * var(--fs-s, 1)); }
+
+  /* 「我」页设置表单：手机上铺满一行 */
+  .me-settings-form .field-label input { height: 44px; font-size: calc(16px * var(--fs-l, 1)); }
+  .me-settings-foot .button { height: 44px; padding: 0 20px; font-size: calc(15px * var(--fs-m, 1)); }
+}
+
+/* 触屏设备统一放宽点击热区（桌面鼠标不受影响） */
+@media (pointer: coarse) {
+  .reader-topbar .icon-button,
+  .pdf-reader .pdf-thumb,
+  .mobile-tabbar button { min-height: 44px; }
+}
+
+/* ───────── 安全区 / 底部导航 / 键盘：全局唯一口径 ─────────
+   前面 6 个历史样式各自定义过 .mobile-tabbar（56/58/70/74/76px），
+   高度与 page-content 的底部留白对不上，底部会多出三四十像素死白。
+   这一层最后加载，统一按 --tabbar-h 一处说话，历史文件不动（桌面端还要用）。 */
+@media (max-width: 760px) {
+  :root {
+    --tabbar-h: 60px;
+    --kb-inset: 0px;
+  }
+
+  /* 底部固定条：高度含 Home 条，内容不被压 */
+  .mobile-tabbar {
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding: 4px 8px;
+    padding-bottom: constant(safe-area-inset-bottom);
+    padding-bottom: calc(4px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+  }
+
+  /* 列表末项不被 tabbar 和 Home 条盖住：留白 = 条高 + 呼吸位 */
+  .page-content {
+    padding-bottom: calc(var(--tabbar-h) + 20px + env(safe-area-inset-bottom));
+  }
+
+  /* 顶栏被隐藏的页面，由内容区自己顶开状态栏 */
+  .page-home .page-content,
+  .page-settings .page-content,
+  .page-import .page-content,
+  .page-courses .page-content {
+    padding-top: max(38px, env(safe-area-inset-top));
+  }
+  /* 资料库顶栏是显示的，它已经垫过安全区，内容区不能再垫一次（原来双倍留白） */
+  .page-documents .page-content { padding-top: 18px; }
+
+  /* 悬浮元素统一停在 tabbar 之上，键盘弹出时再抬一截 */
+  .toast,
+  .recorder-undo,
+  .import-progress-toast {
+    bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom) + var(--kb-inset));
+  }
+
+  /* 底部弹出的表单：键盘抬起时整体上移，输入框不被盖 */
+  .modal-backdrop { padding-bottom: var(--kb-inset); }
+  .modal { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+}
+
+/* 资料库多选：勾选角标 + 选中描边 + 批量操作条 */
+.document-tile-wrap.is-selecting { position: relative; }
+.document-tile-wrap.is-selecting .document-star { display: none; }
+.document-tile-wrap .tile-check {
+  position: absolute;
+  z-index: var(--z-2);
+  top: 8px;
+  left: 8px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--c-c6ccd4);
+  background: var(--c-rgba-255-255-255-94);
+  color: var(--c-fff);
+}
+.document-tile-wrap.is-selected .tile-check { background: var(--c-2995ec); border-color: var(--c-2995ec); }
+.document-tile-wrap.is-selected .document-tile { outline: none !important; border-radius: 12px; } .document-tile-wrap.is-selected .document-cover { box-shadow: 0 0 0 2px var(--c-2995ec), 0 0 0 5px var(--c-rgba-41-149-236-16) !important; }
+.batch-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.batch-toolbar .button { height: 36px; padding: 0 12px; font-size: calc(13px * var(--fs-m, 1)); }
+
+/* 极窄屏（320px 一类）：原来只有 760 一个断点，窄屏会挤到换行重叠 */
+@media (max-width: 360px) {
+  .page-content { padding-left: 12px; padding-right: 12px; }
+  .mobile-tabbar { padding-left: 2px; padding-right: 2px; }
+  .mobile-tabbar button { min-width: 0; flex: 1; font-size: calc(10px * var(--fs-s, 1)); }
+  .mobile-tabbar button svg { width: 24px; height: 24px; }
+  .document-grid, .mode-cover, .shelf-grid, .recent-row { gap: 10px 8px; }
+  .page-heading h1 { font-size: calc(19px * var(--fs-l, 1)); }
+  .heading-actions { flex-wrap: wrap; }
+}
+
+/* 手机端输入框不画蓝色焦点矩形：点上去直接弹键盘改，只留光标和容器自身反馈；电脑端键盘焦点框保留 */
+@media (max-width: 760px), (hover: none) and (pointer: coarse) {
+  input:focus, input:focus-visible, textarea:focus, textarea:focus-visible, select:focus, select:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+  /* 状态栏是透明的，页面滚动时文字会钻到状态栏图标下面；垫一层同色底挡住 */
+  body::after {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--safe-top, env(safe-area-inset-top, 0px));
+    background: var(--wr-page);
+    z-index: var(--z-3);
+    pointer-events: none;
+  }
+  body:has(.app-shell.page-settings)::after { background: var(--wr-surface); }
+}

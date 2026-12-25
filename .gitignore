@@ -1,0 +1,78 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Dependencies / build output
+node_modules
+dist
+dist-ssr
+*.local
+__pycache__/
+*.py[cod]
+src-tauri/target/
+src-tauri/binaries/
+src-tauri/resources/models/
+.venv-asr/
+models/
+
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/build/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/local.properties
+
+# Signing keys and secrets — NEVER commit
+keys/
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+.env.*
+!.env.example
+
+# Local verification artifacts (screenshots, chrome profiles, build tools)
+output/
+.superpowers/
+releases/
+.playwright-cli/
+*.idsig
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# sidecar 构建信息（打包时生成）
+src-tauri/connector/build_info.py
+
+# 安卓构建产物：模型 227MB 与运行时配置，不进仓库
+/src-tauri/gen/android/app/src/main/assets/asr/
+/src-tauri/gen/android/app/src/main/assets/spk/
+/src-tauri/gen/android/app/src/main/assets/tauri.conf.json
+
+# 安卓 assets 里的前端产物（构建时从 dist 复制，源头在 src/）
+/src-tauri/gen/android/app/src/main/assets/assets/
+/src-tauri/gen/android/app/src/main/assets/index.html
+/src-tauri/gen/android/app/src/main/assets/*.png
+/src-tauri/gen/android/app/src/main/assets/*.svg
+
+
+# 安卓第三方库：74MB，不进仓库，构建时由 scripts/fetch-android-libs.ps1 自动下载
+src-tauri/gen/android/app/libs/*.aar
+src-tauri/gen/android/app/libs/*.so
+
+# 2.0 云后端本地运行数据与上传文件
+server/data/
+

@@ -1,0 +1,603 @@
+/** 课堂录音 → AI 整理（摘要 / 考点 / 复习卡）。
+ * 只依赖 OpenAI 兼容的 /chat/completions；不引入 SDK，也不碰后端。
+ * 安卓走原生 ZlkAi 桥（HttpURLConnection + Keystore 存 Key），其它环境走 fetch + localStorage。
+ */
+import { LOCAL_GATEWAY_PUBLIC_ENDPOINT, gatewayAlternatesForUrl, isLocalGatewayEndpoint } from './agent/localGateway'
+import { SseChatAccumulator } from './agent/sseChat'
+
+export type ClassAiConfig = { endpoint: string; model: string; apiKey: string }
+export type ClassNoteCard = { question: string; answer: string }
+export type ClassNoteResult = { summary: string; examPoints: string[]; cards: ClassNoteCard[] }
+export type ClassAiProgress = (message: string) => void
+
+const CONFIG_KEY = 'ziliaoku-class-ai-config-v1'
+export const DEFAULT_ENDPOINT = 'https://api.deepseek.com/v1'
+export const DEFAULT_MODEL = 'deepseek-chat'
+
+/** 单次喂给模型的转写字数上限；再长就切片提要后合并，避免本地 8k 上下文模型直接爆掉。 */
+export const SINGLE_PASS_LIMIT = 6000
+export const CHUNK_SIZE = 4200
+const CHUNK_SUMMARY_LIMIT = 400
+// 冷启动要等模型加载 ~30 秒，再加上工具调用多轮生成，120 秒会把长回答砍断；放到 4 分钟。
+const REQUEST_TIMEOUT_MS = 240000
+
+type ZlkAiBridge = {
+  getConfig(): string
+  setConfig(json: string): boolean
+  /** turnId：这一轮的存档 id（P2），原生端放进 X-Zlk-Turn 请求头；响应是 SSE 时边走边回调 __zlkAiChunk。 */
+  request(url: string, body: string, token: number, turnId?: string): void
+  /** 面板类 GET（P2 取回一轮对话的存档）；老安装包没有这个方法。 */
+  get?(url: string, token: number): void
+}
+
+/** 一次原生请求的选项：真流式增量回调 + P2 轮次存档 id。 */
+export type RawChatOptions = {
+  onDelta?: (text: string) => void
+  turnId?: string
+}
+
+type PendingNative = {
+  resolve: (text: string) => void
+  reject: (error: Error) => void
+  stream?: SseChatAccumulator
+  onDelta?: (text: string) => void
+  /** 流式收到新字就续一次超时（按数据算超时，而不是整轮死卡 120 秒）。 */
+  keepAlive?: () => void
+}
+let nativeSeq = 0
+const pendingNative = new Map<number, PendingNative>()
+
+function getBridge(): ZlkAiBridge | undefined {
+  if (typeof window === 'undefined') return undefined
+  const candidate = (window as unknown as { ZlkAi?: Partial<ZlkAiBridge> }).ZlkAi
+  if (!candidate) return undefined
+  return typeof candidate.getConfig === 'function' && typeof candidate.setConfig === 'function' && typeof candidate.request === 'function'
+    ? candidate as ZlkAiBridge
+    : undefined
+}
+
+function normalizeConfig(raw: unknown): ClassAiConfig {
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Partial<ClassAiConfig>
+  return {
+    endpoint: typeof value.endpoint === 'string' ? value.endpoint.trim().replace(/\/+$/, '') : '',
+    model: typeof value.model === 'string' ? value.model.trim() : '',
+    apiKey: typeof value.apiKey === 'string' ? value.apiKey.trim() : '',
+  }
+}
+
+export function readClassAiConfig(): ClassAiConfig {
+  const bridge = getBridge()
+  if (bridge) {
+    try {
+      return normalizeConfig(JSON.parse(bridge.getConfig() || '{}'))
+    } catch {
+      return { endpoint: DEFAULT_ENDPOINT, model: DEFAULT_MODEL, apiKey: '' }
+    }
+  }
+  try {
+    const saved = typeof window !== 'undefined' ? window.localStorage.getItem(CONFIG_KEY) : null
+    if (saved) {
+      const parsed = normalizeConfig(JSON.parse(saved))
+      if (parsed.endpoint || parsed.model || parsed.apiKey) return parsed
+    }
+  } catch { /* 读不到就用默认值 */ }
+  return { endpoint: DEFAULT_ENDPOINT, model: DEFAULT_MODEL, apiKey: '' }
+}
+
+export function writeClassAiConfig(config: ClassAiConfig): ClassAiConfig {
+  const next = normalizeConfig(config)
+  const bridge = getBridge()
+  if (bridge) {
+    if (!bridge.setConfig(JSON.stringify(next))) throw new Error('保存模型配置失败')
+    return next
+  }
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) throw new Error('no storage')
+    window.localStorage.setItem(CONFIG_KEY, JSON.stringify(next))
+  } catch {
+    throw new Error('保存模型配置失败')
+  }
+  return next
+}
+
+export function chatCompletionsUrl(endpoint: string): string {
+  const trimmed = endpoint.trim().replace(/\/+$/, '')
+  if (!trimmed) throw new Error('先填模型接口地址')
+  if (!/^https?:\/\//i.test(trimmed)) throw new Error('接口地址需以 http:// 或 https:// 开头')
+  if (/\/chat\/completions$/i.test(trimmed)) return trimmed
+  if (/\/v\d+$/i.test(trimmed)) return `${trimmed}/chat/completions`
+  return `${trimmed}/v1/chat/completions`
+}
+
+/** 按段落/行切片，保证不丢字；超长单行硬切。 */
+export function splitTranscript(text: string, maxChars = CHUNK_SIZE): string[] {
+  const clean = text.replace(/\r\n/g, '\n').trim()
+  if (!clean) return []
+  const limit = Math.max(1, Math.floor(maxChars))
+  const blocks = clean.split(/\n+/).map(block => block.trim()).filter(Boolean)
+  const chunks: string[] = []
+  let current = ''
+  const pushHard = (block: string) => {
+    for (let index = 0; index < block.length; index += limit) chunks.push(block.slice(index, index + limit))
+  }
+  for (const block of blocks) {
+    if (!current) {
+      if (block.length <= limit) current = block
+      else pushHard(block)
+      continue
+    }
+    if (current.length + 1 + block.length <= limit) {
+      current += `\n${block}`
+      continue
+    }
+    chunks.push(current)
+    if (block.length <= limit) current = block
+    else {
+      current = ''
+      pushHard(block)
+    }
+  }
+  if (current) chunks.push(current)
+  return chunks
+}
+
+const FINAL_SYSTEM_PROMPT = `你是大学课堂复习助手。只根据课堂转写整理，不编造转写里没有的内容。
+输出严格 JSON，不要 markdown 代码块，不要多余解释。格式：
+{"summary":"200-400字课堂摘要","examPoints":["考点1","考点2"],"cards":[{"question":"问题","answer":"答案"}]}
+要求：examPoints 3-6 条；cards 4-8 张；保留专有名词和公式原词；转写没讲到的不要补；不确定的写“原文未明确”。`
+
+const CHUNK_SYSTEM_PROMPT = `你是大学课堂笔记助手。只根据给出的转写片段列出本段讲到的知识点，不编造、不补充。
+输出 5-10 条短句，每条以“- ”开头，保留专有名词和公式原词，总字数不超过 400 字，不要输出 JSON。`
+
+function buildFinalUserMessage(title: string, body: string, fromChunks: boolean): string {
+  const cleanTitle = title.trim() || '课堂录音'
+  if (!fromChunks) return `课程标题：${cleanTitle}\n\n课堂转写：\n${body}`
+  return `课程标题：${cleanTitle}\n\n下面是按时间顺序分段整理的课堂笔记，请合并为最终复习资料，不要丢掉后面段落的内容：\n\n${body}`
+}
+
+export function parseModelJson(text: string): unknown {
+  const cleaned = text.replace(/^\uFEFF/, '').trim()
+  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  let payload = fenced ? fenced[1].trim() : cleaned
+  if (!fenced) {
+    const start = payload.indexOf('{')
+    const end = payload.lastIndexOf('}')
+    if (start >= 0 && end > start) payload = payload.slice(start, end + 1)
+  }
+  try {
+    return JSON.parse(payload)
+  } catch {
+    try {
+      return JSON.parse(payload.replace(/,\s*([}\]])/g, '$1'))
+    } catch {
+      throw new Error('模型输出不是有效 JSON，请重试')
+    }
+  }
+}
+
+function cleanString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value.trim() : fallback
+}
+
+export function normalizeClassNoteResult(raw: unknown): ClassNoteResult {
+  if (!raw || typeof raw !== 'object') throw new Error('模型返回格式不对，请重试')
+  const object = raw as { summary?: unknown; examPoints?: unknown; cards?: unknown }
+  const summary = cleanString(object.summary).slice(0, 2000)
+  const examPoints = (Array.isArray(object.examPoints) ? object.examPoints : [])
+    .map(item => cleanString(item))
+    .filter(Boolean)
+    .slice(0, 12)
+  const cards = (Array.isArray(object.cards) ? object.cards : [])
+    .map(item => {
+      const card = (item && typeof item === 'object' ? item : {}) as { question?: unknown; answer?: unknown }
+      return { question: cleanString(card.question).slice(0, 500), answer: cleanString(card.answer).slice(0, 1000) }
+    })
+    .filter(card => card.question && card.answer)
+    .slice(0, 20)
+  if (!summary || !examPoints.length || !cards.length) throw new Error('模型输出缺少摘要、考点或复习卡，请重试')
+  return { summary, examPoints, cards }
+}
+
+export function formatClassNoteMarkdown(title: string, result: ClassNoteResult): string {
+  const cleanTitle = title.trim() || '课堂录音'
+  const points = result.examPoints.map(point => `- ${point}`).join('\n')
+  const cards = result.cards.map((card, index) => `### ${index + 1}. ${card.question}\n答：${card.answer}`).join('\n\n')
+  return `# ${cleanTitle} · 课堂整理\n\n> 自动整理自课堂转写，可直接修改。\n\n## 课堂摘要\n\n${result.summary}\n\n## 考点清单\n\n${points}\n\n## 复习卡\n\n${cards}\n`
+}
+
+function describeHttpError(status: number, body: string): string {
+  let detail = ''
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: string } | string; message?: string }
+    if (typeof parsed.error === 'string') detail = parsed.error
+    else if (parsed.error && typeof parsed.error === 'object' && typeof parsed.error.message === 'string') detail = parsed.error.message
+    else if (typeof parsed.message === 'string') detail = parsed.message
+  } catch {
+    detail = body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  }
+  const suffix = detail ? `：${detail.slice(0, 180)}` : ''
+  if (status === 401 || status === 403) return `模型接口拒绝访问（HTTP ${status}）${suffix}，检查 API Key`
+  if (status === 404) return `模型接口地址不对（HTTP 404）${suffix}`
+  if (status === 429) return `模型接口限流或额度不足（HTTP 429）${suffix}`
+  return `模型接口报错（HTTP ${status}）${suffix}`
+}
+
+async function fetchRequest(url: string, apiKey: string, body: string): Promise<string> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`
+    const response = await fetch(url, { method: 'POST', headers, body, signal: controller.signal })
+    const text = await response.text()
+    if (!response.ok) throw new Error(describeHttpError(response.status, text))
+    return text
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw new Error('模型请求超过 120 秒没响应，已中止')
+    if (error instanceof TypeError) throw new Error('连不上模型接口，检查网络、接口地址或跨域限制')
+    if (error instanceof Error) throw error
+    throw new Error('模型请求失败')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function ensureNativeCallback() {
+  if (typeof window === 'undefined') return
+  const host = window as unknown as {
+    __zlkAiCallback?: (token: number, text: string) => void
+    __zlkAiChunk?: (token: number, payload: string) => void
+  }
+  if (!host.__zlkAiCallback) {
+    host.__zlkAiCallback = (token: number, text: string) => {
+      const pending = pendingNative.get(token)
+      if (!pending) return
+      pendingNative.delete(token)
+      const output = typeof text === 'string' ? text : ''
+      if (output.startsWith('ERR:')) { pending.reject(new Error(output.slice(4).trim() || '模型请求失败')); return }
+      if (pending.stream) {
+        // 流式：原生把每个 data 负载经 __zlkAiChunk 送进来，收尾时回空串表示正常结束 → 用累积结果拼整包
+        try { pending.resolve(output || pending.stream.toCompletionJson()) } catch (error) { pending.reject(error instanceof Error ? error : new Error(String(error))) }
+        return
+      }
+      pending.resolve(output)
+    }
+  }
+  if (!host.__zlkAiChunk) {
+    host.__zlkAiChunk = (token: number, payload: string) => {
+      const pending = pendingNative.get(token)
+      if (!pending?.stream) return
+      pending.keepAlive?.()
+      try {
+        const delta = pending.stream.feed(typeof payload === 'string' ? payload : '')
+        if (delta) pending.onDelta?.(delta)
+      } catch { /* 单条坏增量不影响整轮 */ }
+    }
+  }
+}
+
+function nativeRequest(bridge: ZlkAiBridge, url: string, body: string, options?: RawChatOptions): Promise<string> {
+  ensureNativeCallback()
+  const token = ++nativeSeq
+  return new Promise<string>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const arm = () => {
+      timer = setTimeout(() => {
+        if (!pendingNative.has(token)) return
+        pendingNative.delete(token)
+        reject(new Error('模型请求超过 120 秒没响应，已中止'))
+      }, REQUEST_TIMEOUT_MS + 5000)
+    }
+    arm()
+    pendingNative.set(token, {
+      resolve: value => { clearTimeout(timer); resolve(value) },
+      reject: error => { clearTimeout(timer); reject(error) },
+      stream: options?.onDelta ? new SseChatAccumulator() : undefined,
+      onDelta: options?.onDelta,
+      keepAlive: () => { clearTimeout(timer); arm() },
+    })
+    try {
+      bridge.request(url, body, token, options?.turnId || '')
+    } catch {
+      clearTimeout(timer)
+      pendingNative.delete(token)
+      reject(new Error('安卓原生请求桥不可用'))
+    }
+  })
+}
+
+function nativeGet(bridge: ZlkAiBridge, url: string): Promise<string> {
+  ensureNativeCallback()
+  const token = ++nativeSeq
+  return new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (!pendingNative.has(token)) return
+      pendingNative.delete(token)
+      reject(new Error('查询超时'))
+    }, 20_000)
+    pendingNative.set(token, {
+      resolve: value => { clearTimeout(timer); resolve(value) },
+      reject: error => { clearTimeout(timer); reject(error) },
+    })
+    try {
+      bridge.get?.(url, token)
+    } catch {
+      clearTimeout(timer)
+      pendingNative.delete(token)
+      reject(new Error('安卓原生请求桥不可用'))
+    }
+  })
+}
+
+function extractContent(raw: string): string {
+  let data: unknown
+  try {
+    data = JSON.parse(raw)
+  } catch {
+    throw new Error('模型接口返回的不是 JSON，检查接口地址是否填对')
+  }
+  if (!data || typeof data !== 'object') throw new Error('模型接口返回格式不对')
+  const payload = data as { error?: { message?: string } | string; choices?: Array<{ message?: { content?: unknown } }> }
+  if (typeof payload.error === 'string' && payload.error) throw new Error(`模型接口报错：${payload.error.slice(0, 180)}`)
+  if (payload.error && typeof payload.error === 'object' && payload.error.message) throw new Error(`模型接口报错：${payload.error.message.slice(0, 180)}`)
+  const content = payload.choices?.[0]?.message?.content
+  if (typeof content === 'string' && content.trim()) return content.trim()
+  if (Array.isArray(content)) {
+    const merged = content.map(part => {
+      if (typeof part === 'string') return part
+      if (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string') return (part as { text: string }).text
+      return ''
+    }).join('').trim()
+    if (merged) return merged
+  }
+  throw new Error('模型没有返回内容，请重试')
+}
+
+async function callChat(config: ClassAiConfig, messages: Array<{ role: 'system' | 'user'; content: string }>, maxTokens: number): Promise<string> {
+  if (!config.model.trim()) throw new Error('先填模型名')
+  const url = chatCompletionsUrl(config.endpoint)
+  const body = JSON.stringify({
+    model: config.model.trim(),
+    messages,
+    temperature: 0.2,
+    max_tokens: maxTokens,
+    stream: false,
+  })
+  const bridge = getBridge()
+  const raw = bridge ? await nativeRequest(bridge, url, body) : await fetchRequest(url, config.apiKey, body)
+  return extractContent(raw)
+}
+
+export async function generateClassNotes(
+  transcript: string,
+  title: string,
+  config: ClassAiConfig,
+  onProgress?: ClassAiProgress,
+): Promise<ClassNoteResult> {
+  const clean = transcript.trim()
+  if (!clean) throw new Error('还没有转写文稿，先录音转写或粘贴文稿')
+  const savedConfig = normalizeConfig(config)
+  if (!savedConfig.endpoint) throw new Error('先填模型接口地址')
+  if (!savedConfig.model) throw new Error('先填模型名')
+
+  let finalInput = clean
+  let fromChunks = false
+  if (clean.length > SINGLE_PASS_LIMIT) {
+    const chunks = splitTranscript(clean, CHUNK_SIZE)
+    fromChunks = true
+    const notes: string[] = []
+    for (let index = 0; index < chunks.length; index += 1) {
+      onProgress?.(`正在分段整理 ${index + 1}/${chunks.length}…`)
+      const partial = await callChat(savedConfig, [
+        { role: 'system', content: CHUNK_SYSTEM_PROMPT },
+        { role: 'user', content: `课程标题：${title.trim() || '课堂录音'}\n片段 ${index + 1}/${chunks.length}：\n${chunks[index]}` },
+      ], 600)
+      notes.push(`【第 ${index + 1} 段】\n${partial.slice(0, CHUNK_SUMMARY_LIMIT)}`)
+    }
+    finalInput = notes.join('\n\n')
+  }
+
+  onProgress?.('正在汇总摘要、考点和复习卡…')
+  const content = await callChat(savedConfig, [
+    { role: 'system', content: FINAL_SYSTEM_PROMPT },
+    { role: 'user', content: buildFinalUserMessage(title, finalInput, fromChunks) },
+  ], 1800)
+  onProgress?.('正在解析结果…')
+  return normalizeClassNoteResult(parseModelJson(content))
+}
+
+/**
+ * 供 Personal Agent 发起带 tools 的 OpenAI 兼容请求。
+ * 复用本模块的原生 ZlkAi 桥与 pendingNative 回调表（不能另装 window.__zlkAiCallback，否则会顶掉课堂整理的回调）。
+ * P3：对本机网关传 options.onDelta 就开真流式（stream:true，边收边回调正文增量）；P2：options.turnId 放进 X-Zlk-Turn 存档。
+ */
+export async function callRawChatCompletion(
+  extra: Record<string, unknown>,
+  signal?: AbortSignal,
+  options?: RawChatOptions,
+): Promise<{ raw: string }> {
+  const config = readClassAiConfig()
+  if (!config.endpoint.trim()) throw new Error('先在设置里填模型接口地址，或配置云端模型中转')
+  if (!config.model.trim()) throw new Error('先在设置里填模型名')
+  const url = chatCompletionsUrl(config.endpoint)
+  const localGateway = isLocalGatewayEndpoint(config.endpoint)
+  const stream = Boolean(options?.onDelta) && localGateway
+  const body = JSON.stringify({
+    model: config.model.trim(),
+    temperature: 0.2,
+    stream,
+    // 本机网关（家里电脑的 Basalt 35B）：不关思考默认要「想」两万多 token，一轮干等 100 秒；关掉 + 限输出
+    ...(localGateway ? { reasoning_effort: 'none', max_tokens: 2048 } : {}),
+    ...extra,
+  })
+  const bridge = getBridge()
+  if (bridge) {
+    // 安卓原生桥走 Keystore 里的 apiKey 与原生回调表，无需在这里处理 signal（循环层用 epoch 作废过期响应）
+    return { raw: await nativeRequest(bridge, url, body, options) }
+  }
+  if (!config.apiKey.trim()) throw new Error('还没填 API Key：到「我 → 设置 → 课堂 AI」填 Key，或在 Agent 设置里切到云端模型中转')
+  const raw = await fetchRequestWithSignal(url, config.apiKey, body, signal, options)
+  return { raw }
+}
+
+async function fetchRequestWithSignal(url: string, apiKey: string, body: string, signal?: AbortSignal, options?: RawChatOptions): Promise<string> {
+  const candidates = [url, ...gatewayAlternatesForUrl(url)]
+  let lastError: unknown
+  for (let index = 0; index < candidates.length; index += 1) {
+    let streamed = false
+    const passOptions = options?.onDelta
+      ? { ...options, onDelta: (text: string) => { streamed = true; options.onDelta!(text) } }
+      : options
+    try {
+      return await fetchOnceWithSignal(candidates[index], apiKey, body, signal, passOptions)
+    } catch (error) {
+      lastError = error
+      // 已经吐过字就不能换入口重来，否则半截话会从头再说一遍
+      if (streamed || index >= candidates.length - 1) throw error
+      // 本机网关的某个入口连不上（比如手机离开了家里 Wi-Fi）→ 自动换公网隧道再试；超时同样要换
+      const message = error instanceof Error ? error.message : ''
+      if (!/连不上模型接口|没响应|网络/.test(message)) throw error
+    }
+  }
+  throw lastError
+}
+
+async function fetchOnceWithSignal(url: string, apiKey: string, body: string, signal?: AbortSignal, options?: RawChatOptions): Promise<string> {
+  const controller = new AbortController()
+  const onAbort = () => controller.abort()
+  signal?.addEventListener('abort', onAbort, { once: true })
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`
+    if (options?.turnId) headers['X-Zlk-Turn'] = options.turnId
+    const response = await fetch(url, { method: 'POST', headers, body, signal: controller.signal })
+    if (!response.ok) {
+      const text = await response.text()
+      const err = new Error(describeHttpError(response.status, text)) as Error & { status?: number }
+      err.status = response.status
+      throw err
+    }
+    const ctype = (response.headers.get('content-type') || '').toLowerCase()
+    if (options?.onDelta && ctype.includes('text/event-stream') && response.body) {
+      return await readSseResponse(response.body, options.onDelta)
+    }
+    return await response.text()
+  } catch (error) {
+    if (signal?.aborted) throw new Error('已取消本次请求')
+    if (error instanceof Error && error.name === 'AbortError') throw new Error('模型请求超过 120 秒没响应，已中止')
+    if (error instanceof TypeError) throw new Error('连不上模型接口，检查网络、接口地址或跨域限制')
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
+
+/** 桌面端 fetch 的真流式读法：边读 ReadableStream 边按行切 SSE，正文增量回给 onDelta。 */
+async function readSseResponse(stream: ReadableStream<Uint8Array>, onDelta: (text: string) => void): Promise<string> {
+  const reader = stream.getReader()
+  const decoder = new TextDecoder()
+  const acc = new SseChatAccumulator()
+  let buffer = ''
+  const feedLine = (rawLine: string) => {
+    const line = rawLine.replace(/\r$/, '')
+    if (!line.startsWith('data:')) return
+    const delta = acc.feed(line.slice(5).trim())
+    if (delta) onDelta(delta)
+  }
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let cut = buffer.indexOf('\n')
+      while (cut >= 0) {
+        feedLine(buffer.slice(0, cut))
+        buffer = buffer.slice(cut + 1)
+        cut = buffer.indexOf('\n')
+      }
+    }
+    if (buffer) feedLine(buffer)
+  } finally {
+    try { reader.releaseLock() } catch { /* ignore */ }
+  }
+  return acc.toCompletionJson()
+}
+
+/**
+ * 通用 GET（只给本机网关面板接口用，比如 P2 取回一轮对话的存档）：
+ * 安卓走原生桥 ZlkAi.get（避开 WebView 的 CORS / 混合内容限制），桌面走 fetch。
+ */
+export async function gatewayGetText(url: string): Promise<string> {
+  const bridge = getBridge()
+  if (bridge?.get) return await nativeGet(bridge, url)
+  const apiKey = readClassAiConfig().apiKey.trim()
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15_000)
+  try {
+    const headers: Record<string, string> = {}
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+    const response = await fetch(url, { method: 'GET', headers, signal: controller.signal })
+    const text = await response.text()
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return text
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw new Error('查询超时')
+    throw error instanceof Error ? error : new Error(String(error))
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export type TurnRecord = { id?: string; status?: string; text?: string; error?: string; tool_calls?: unknown }
+
+const PRIVATE_HOST_RE = /^http:\/\/(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/
+const GATEWAY_PROBE_MS = 1800
+let gatewayPick: { at: number; endpoint: string } | null = null
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('探测超时')), ms)
+    promise.then(v => { clearTimeout(timer); resolve(v) }, e => { clearTimeout(timer); reject(e) })
+  })
+}
+
+/**
+ * 手机上的入口选路：局域网先快探一次（连得上就用，首字最快），连不上直接落公网隧道。
+ * 这样出门在外不用手动改地址，回家又自动回局域网。结果缓存 60 秒，不会每句话都探。
+ */
+export async function pickGatewayEndpointForDevice(endpoint: string): Promise<string> {
+  if (!isLocalGatewayEndpoint(endpoint)) return endpoint
+  const base = endpoint.trim().replace(/\/+$/, '').replace(/\/v\d+$/i, '')
+  if (!PRIVATE_HOST_RE.test(base)) return endpoint
+  const now = Date.now()
+  if (gatewayPick && now - gatewayPick.at < 60_000) return gatewayPick.endpoint
+  try {
+    const text = await withTimeout(gatewayGetText(`${base}/v1/models`), GATEWAY_PROBE_MS)
+    // 原生桥探活会自动换路，公网穿透成功也会返回 200；只有电脑端明确说自己是被局域网地址访问的，才算局域网通。
+    const probe = JSON.parse(text) as { entry?: string }
+    if (probe?.entry !== 'lan') throw new Error('这次探活走的不是局域网入口')
+    gatewayPick = { at: now, endpoint }
+    return endpoint
+  } catch {
+    gatewayPick = { at: now, endpoint: LOCAL_GATEWAY_PUBLIC_ENDPOINT }
+    return LOCAL_GATEWAY_PUBLIC_ENDPOINT
+  }
+}
+
+/** P2：向电脑端网关要某一轮的存档（turns/<id>.json）；主入口不通就按本机网关的三个入口换路。 */
+export async function fetchTurnRecord(endpoint: string, id: string): Promise<TurnRecord> {
+  const base = endpoint.trim().replace(/\/+$/, '').replace(/\/v\d+$/i, '')
+  if (!/^https?:\/\//i.test(base)) throw new Error('接口地址不对')
+  const url = `${base}/agent/turn/${encodeURIComponent(id)}`
+  const candidates = [url, ...gatewayAlternatesForUrl(url)]
+  let lastError: unknown
+  for (let index = 0; index < candidates.length; index += 1) {
+    try {
+      const parsed = JSON.parse(await gatewayGetText(candidates[index])) as TurnRecord
+      return parsed && typeof parsed === 'object' ? parsed : { id, status: 'missing' }
+    } catch (error) { lastError = error }
+  }
+  throw lastError instanceof Error ? lastError : new Error('取不回上一轮结果')
+}

@@ -1,0 +1,284 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 应用内更新：下载 APK 后唤起系统安装器；是否允许安装由用户在系统设置里决定 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 手机版课堂录音：录音 + 系统语音识别都依赖麦克风 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 所有文件访问权限：开了之后能像 WPS 那样直接列出手机里的全部文档，不用每次走系统选择器。
+         只在用户于设置里手动开启后生效；不开则退回系统选择器，功能不受影响。 -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <!-- 悬浮字幕：把实时字幕画到雨课堂/微信/浏览器上面。
+         这个权限只能在系统设置里由用户手动开启，代码里只负责检测和引导。 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 悬浮窗必须由前台服务承载，否则切到别的应用后进程被回收，字幕就凭空消失 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 课堂录音：前台服务类型 microphone，锁屏/切后台继续采音。Android 14 起必须单独声明 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 电池优化白名单：只在用户点「去设置」后跳系统对话框，不静默申请 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 手机重启后恢复 4.0 本地主动提醒闹钟（只接收系统发出的开机完成广播） -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 悬浮胶囊被最近任务上滑划卡杀掉后，用精确闹钟 1.2 秒把自己拉回来（Android 12+ 只有精确闹钟才能从后台起前台服务）。
+         本 App 是侧载分发的学习工具，不用上架 Play，故用安装即授予的 USE_EXACT_ALARM -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Android 12（API 31/32）没有 USE_EXACT_ALARM，用安装即授予的 SCHEDULE_EXACT_ALARM 补上 -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+
+    <!-- Android 11+ 包可见性：不声明就查不到系统 RecognitionService，isRecognitionAvailable 会误判为 false -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- 微信/QQ 跳转：不声明包可见性，getPackageInfo 会抛 NameNotFound，
+             界面上就表现为「手机里没装微信」，其实是系统不让查。 -->
+        <package android:name="com.tencent.mm" />
+        <package android:name="com.tencent.mobileqq" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="weixin" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="mqq" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="mqqopensdkapi" />
+        </intent>
+        <!-- 取件码快捷入口：Android 11+ 不声明包可见性就查不到这些 App 是否安装，
+             也拉不起按包名限定的 deeplink（AndroidManifest 只声明查询，不申请额外权限）。 -->
+        <package android:name="com.cainiao.wireless" />
+        <package android:name="com.taobao.taobao" />
+        <package android:name="com.xunmeng.pinduoduo" />
+        <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.ss.android.ugc.aweme.lite" />
+        <package android:name="com.jingdong.app.mall" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="cainiao" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="taobao" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tbopen" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="pinduoduo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="snssdk1128" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="snssdk2329" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="openjd" />
+        </intent>
+        <!-- 4.2 手机操控：列全部可启动 App / 按包名拉起（listApps、launchApp） -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.ziliaoku"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="${usesCleartextTraffic}"
+        android:networkSecurityConfig="@xml/network_security_config">
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:screenOrientation="fullUser"
+            android:launchMode="singleTask"
+            android:label="@string/main_activity_title"
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="*/*" />
+            </intent-filter>
+            <!-- QQ / 微信「在更多应用打开」有时只带 file:// 路径、甚至不带 MIME；
+                 只声明 content + */* 时这些入口看不到资料哭，所以补两条纯 scheme 匹配。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" />
+            </intent-filter>
+            <!-- QQ 给 file:// 时通常还带 application/pdf 之类 MIME；只有 scheme 的
+                 filter 在带 MIME 查询里不命中，必须再补一条 file + */*。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+            </intent-filter>
+        </activity>
+
+        <provider
+          android:name="androidx.core.content.FileProvider"
+          android:authorities="${applicationId}.fileprovider"
+          android:exported="false"
+          android:grantUriPermissions="true">
+          <meta-data
+            android:name="android.support.FILE_PROVIDER_PATHS"
+            android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- 悬浮字幕服务已下沉到独立模块 :zlk-overlay，
+             其 <service> 声明在 zlk-overlay/src/main/AndroidManifest.xml 里自动合并 -->
+
+        <!-- 录音前台服务：锁屏/切后台继续采音，避免录音被系统静音 -->
+        <service
+            android:name=".RecordForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaProjection" />
+
+        <!-- 4.0 悬浮球 Agent：系统级悬浮窗（压在其他 App 上层），两套皮肤 mika / pocket -->
+        <service
+            android:name=".floating.FloatingBallService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="floating_agent_ball" />
+        </service>
+
+        <!-- 4.4.3 快捷设置磁贴「资料哭胶囊」：点一下开/关悬浮胶囊（FloatingBallBridge.setTileEnabled 可启停组件） -->
+        <service
+            android:name=".floating.CapsuleTileService"
+            android:label="悬浮胶囊"
+            android:icon="@drawable/ic_float_avatar"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="false" />
+        </service>
+
+        <!-- 4.2 手机操控 P0：无障碍读屏（控件树）+ 手势（点按/滑动/返回）。只能由用户在系统设置里手动开启 -->
+        <service
+            android:name=".phone.ZlkAccessibilityService"
+            android:label="资料哭 手机操控"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/zlk_accessibility_service" />
+        </service>
+
+        <!-- 3.0 桌面小组件：14 种组件，点击带 zlkOpenPage（及可选 docId/autoRecord）深链跳回 App -->
+        <receiver android:name=".widget.DeadlineWidgetProvider" android:exported="false" android:label="截止雷达">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_deadline_info" />
+        </receiver>
+        <receiver android:name=".widget.CoursesWidgetProvider" android:exported="false" android:label="今日课表">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_courses_info" />
+        </receiver>
+        <receiver android:name=".widget.TodoWidgetProvider" android:exported="false" android:label="待办清单">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_todo_info" />
+        </receiver>
+        <receiver android:name=".widget.ReviewWidgetProvider" android:exported="false" android:label="今日复习">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_review_info" />
+        </receiver>
+        <receiver android:name=".widget.AgentNoticeWidgetProvider" android:exported="false" android:label="Agent 提醒">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_agent_info" />
+        </receiver>
+        <receiver android:name=".widget.NextCourseWidgetProvider" android:exported="false" android:label="下一节课">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_extra_info" />
+        </receiver>
+        <receiver android:name=".widget.TomorrowCoursesWidgetProvider" android:exported="false" android:label="明日课表">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_extra_info" />
+        </receiver>
+        <receiver android:name=".widget.WeekProgressWidgetProvider" android:exported="false" android:label="本周进度">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_extra_info" />
+        </receiver>
+        <receiver android:name=".widget.ContinueReadWidgetProvider" android:exported="false" android:label="继续阅读">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_extra_info" />
+        </receiver>
+        <receiver android:name=".widget.LibraryStatsWidgetProvider" android:exported="false" android:label="资料统计">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_extra_info" />
+        </receiver>
+        <receiver android:name=".widget.RecentNotesWidgetProvider" android:exported="false" android:label="最近笔记（仅标题）">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_extra_info" />
+        </receiver>
+        <receiver android:name=".widget.QuickRecordWidgetProvider" android:exported="false" android:label="一键开始录音">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_extra_info" />
+        </receiver>
+        <receiver android:name=".widget.ExamCountdownWidgetProvider" android:exported="false" android:label="考试倒计时">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_extra_info" />
+        </receiver>
+        <receiver android:name=".widget.QuickGridWidgetProvider" android:exported="false" android:label="四宫格快捷入口">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_grid_info" />
+        </receiver>
+
+        <!-- 4.0 后台主动提醒闹钟接收器：接收本应用闹钟与系统开机完成广播，exported=false 不对外暴露 -->
+        <receiver android:name=".proactive.ProactiveAlarmReceiver" android:enabled="true" android:exported="false">
+            <intent-filter>
+                <action android:name="com.ziliaoku.app.PROACTIVE_TICK" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+</manifest>

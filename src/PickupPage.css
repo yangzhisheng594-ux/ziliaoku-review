@@ -1,0 +1,463 @@
+/* 取件码页：品牌规范同 CalendarPage/FitnessPage，只用 theme.css token，无投影无渐变。 */
+.pickup-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--wr-text);
+  padding-bottom: 32px;
+}
+
+.pickup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pickup-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: var(--wr-fs-page);
+  font-weight: 700;
+  color: var(--wr-text);
+}
+
+.pickup-head p {
+  margin: 0;
+  max-width: 640px;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-3);
+  line-height: 1.5;
+}
+
+.pickup-notice {
+  padding: 10px 14px;
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-small);
+  font-weight: 600;
+}
+
+.pickup-notice.is-error {
+  background: var(--wr-surface);
+  color: var(--wr-danger);
+}
+
+.pickup-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pickup-section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pickup-section-title b {
+  font-size: var(--wr-fs-title);
+  color: var(--wr-text);
+}
+
+.pickup-section-title small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.pickup-code-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pickup-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 112px;
+  padding: 14px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+  color: var(--wr-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickup-tile:hover,
+.pickup-row:hover {
+  background: var(--wr-surface);
+}
+
+.pickup-tile:active,
+.pickup-row:active {
+  background: var(--wr-accent-weak);
+}
+
+.pickup-tile-name {
+  font-size: var(--wr-fs-title);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.pickup-tile-sub {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-2);
+  line-height: 1.45;
+}
+
+.pickup-state {
+  margin-top: auto;
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+  color: var(--wr-accent);
+}
+
+.pickup-state.is-ready {
+  color: var(--wr-accent);
+}
+
+.pickup-state.is-missing {
+  color: var(--wr-text-3);
+}
+
+.pickup-list {
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+  overflow: hidden;
+}
+
+.pickup-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: none;
+  border-top: 1px solid var(--wr-line);
+  background: transparent;
+  color: var(--wr-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickup-row:first-child {
+  border-top: none;
+}
+
+.pickup-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pickup-row-main b {
+  font-size: var(--wr-fs-body);
+  font-weight: 600;
+  color: var(--wr-text);
+}
+
+.pickup-row-main small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.pickup-row .pickup-state {
+  margin-top: 0;
+  flex: none;
+}
+
+.pickup-row svg {
+  flex: none;
+  color: var(--wr-text-3);
+}
+
+.pickup-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+}
+
+.pickup-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pickup-editor-head b {
+  font-size: var(--wr-fs-title);
+}
+
+.pickup-editor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.pickup-editor-field select,
+.pickup-editor-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-paper);
+  color: var(--wr-text);
+  font-size: var(--wr-fs-body);
+  font-family: inherit;
+}
+
+.pickup-editor-field select {
+  min-height: 40px;
+}
+
+.pickup-editor-field textarea {
+  min-height: 92px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.pickup-editor-field select:focus,
+.pickup-editor-field textarea:focus {
+  outline: none;
+  border-color: var(--wr-accent);
+}
+
+.pickup-editor-hint {
+  margin: 0;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-accent);
+}
+
+.pickup-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pickup-editor-note,
+.pickup-foot {
+  margin: 0;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+  line-height: 1.5;
+}
+
+/* 我的包裹簿：本机记取件码，表单 + 列表 + 全屏大字码，全部用 theme token */
+.pickup-local-form {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1.2fr) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 14px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+}
+
+.pickup-local-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.pickup-local-field input,
+.pickup-local-field select {
+  width: 100%;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-paper);
+  color: var(--wr-text);
+  font-size: var(--wr-fs-body);
+  font-family: inherit;
+}
+
+.pickup-local-field input:focus,
+.pickup-local-field select:focus {
+  outline: none;
+  border-color: var(--wr-accent);
+}
+
+.pickup-local-add {
+  min-height: 40px;
+  white-space: nowrap;
+}
+
+.pickup-local-list {
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+  overflow: hidden;
+}
+
+.pickup-local-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--wr-line);
+  flex-wrap: wrap;
+}
+
+.pickup-local-item:first-child {
+  border-top: none;
+}
+
+.pickup-local-item.is-picked {
+  background: var(--wr-surface);
+}
+
+.pickup-local-item.is-picked .pickup-local-code {
+  color: var(--wr-text-3);
+  text-decoration: line-through;
+}
+
+.pickup-local-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 140px;
+}
+
+.pickup-local-carrier {
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+  color: var(--wr-accent);
+}
+
+.pickup-local-code {
+  font-size: var(--wr-fs-title);
+  font-weight: 700;
+  color: var(--wr-text);
+  word-break: break-all;
+}
+
+.pickup-local-main small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.pickup-local-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.pickup-local-actions .button {
+  min-height: 36px;
+  padding: 0 10px;
+}
+
+.pickup-bigcode {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-90);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 18px 28px;
+  background: var(--wr-page);
+  color: var(--wr-text);
+}
+
+.pickup-bigcode-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--wr-fs-title);
+  font-weight: 700;
+  color: var(--wr-text-2);
+}
+
+.pickup-bigcode-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 0;
+  text-align: center;
+}
+
+.pickup-bigcode-body small {
+  font-size: var(--wr-fs-body);
+  color: var(--wr-text-3);
+}
+
+.pickup-bigcode-code {
+  font-size: clamp(2.6rem, 15vw, 6rem);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  color: var(--wr-text);
+  word-break: break-all;
+}
+
+.pickup-bigcode-body p {
+  margin: 0;
+  font-size: var(--wr-fs-body);
+  color: var(--wr-text-2);
+}
+
+.pickup-bigcode-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.pickup-bigcode-actions .button {
+  flex: 1;
+  min-height: 48px;
+}
+
+@media (max-width: 760px) {
+  .pickup-code-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pickup-tile {
+    min-height: 84px;
+  }
+
+  .pickup-local-form {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .pickup-local-form .pickup-local-field:nth-child(3),
+  .pickup-local-form .pickup-local-field:nth-child(4),
+  .pickup-local-add {
+    grid-column: 1 / -1;
+  }
+
+  .pickup-local-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

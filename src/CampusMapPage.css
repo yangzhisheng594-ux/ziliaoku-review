@@ -1,0 +1,1074 @@
+/* 校园地图页（1.7.2）：真实几何 2D / WebGL 3D 建模 / 8 格像素，共用品牌 token；无投影无渐变、无硬编码色值。 */
+.cmap-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--wr-text);
+  padding-bottom: 32px;
+}
+
+.cmap-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: var(--wr-fs-page);
+  font-weight: 700;
+  color: var(--wr-text);
+}
+
+.cmap-head p {
+  margin: 0;
+  max-width: 740px;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-3);
+  line-height: 1.55;
+}
+
+.cmap-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cmap-modes {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-surface);
+}
+
+.cmap-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: none;
+  border-radius: var(--wr-radius-s);
+  background: transparent;
+  color: var(--wr-text-2);
+  font-family: inherit;
+  font-size: var(--wr-fs-small);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cmap-mode.is-active {
+  background: var(--wr-page);
+  color: var(--wr-accent);
+}
+
+.cmap-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 220px;
+  max-width: 360px;
+  min-width: 0;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-paper);
+  color: var(--wr-text-3);
+}
+
+.cmap-search:focus-within {
+  border-color: var(--wr-accent);
+}
+
+.cmap-search input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--wr-text);
+  font-family: inherit;
+  font-size: var(--wr-fs-body);
+}
+
+.cmap-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cmap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-page);
+  color: var(--wr-text-2);
+  font-family: inherit;
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cmap-chip.is-active {
+  border-color: var(--wr-accent);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+}
+
+.cmap-chip-fav {
+  margin-left: auto;
+}
+
+.cmap-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 14px;
+  align-items: start;
+}
+
+.cmap-stage {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-paper);
+}
+
+.cmap-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 2px 4px 8px;
+}
+
+.cmap-stage-bar span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--wr-fs-body);
+  font-weight: 700;
+  color: var(--wr-text);
+}
+
+.cmap-stage-bar small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.cmap-names-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wr-text-2);
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cmap-names-toggle i {
+  position: relative;
+  display: block;
+  width: 30px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--wr-line-strong);
+}
+
+.cmap-names-toggle i::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--wr-page);
+  transition: transform .15s ease;
+}
+
+.cmap-names-toggle.is-on i {
+  background: var(--wr-accent);
+}
+
+.cmap-names-toggle.is-on i::after {
+  transform: translateX(12px);
+}
+
+.cmap-names-toggle:focus-visible {
+  outline: 2px solid var(--wr-accent);
+  outline-offset: 2px;
+}
+
+.cmap-canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1000 / 688;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-paper);
+  box-sizing: border-box;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.cmap-canvas:active {
+  cursor: grabbing;
+}
+
+.cmap-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cmap-overlay,
+.cmap-3d-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cmap-3d-wrap {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.cmap-3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cmap-3d-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-3);
+  background: var(--wr-paper);
+}
+
+.cmap-3d-fallback[hidden] {
+  display: none;
+}
+
+.cmap-pixel-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.cmap-zoom {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cmap-zoom button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-page);
+  color: var(--wr-text);
+  cursor: pointer;
+}
+
+.cmap-zoom button:active {
+  background: var(--wr-surface);
+  color: var(--wr-accent);
+}
+
+.cmap-compass {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-page);
+  color: var(--wr-text-2);
+  font-size: calc(10px * var(--fs-s));
+  line-height: 0.9;
+  pointer-events: none;
+}
+
+.cmap-compass span {
+  display: block;
+  color: var(--wr-accent);
+  font-size: calc(12px * var(--fs-s));
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cmap-scale {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-xs);
+  background: var(--wr-page);
+  color: var(--wr-text-2);
+  font-size: calc(10px * var(--fs-s));
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+.cmap-scale i {
+  display: block;
+  height: 5px;
+  box-sizing: border-box;
+  border-left: 1.5px solid var(--wr-text-2);
+  border-right: 1.5px solid var(--wr-text-2);
+  border-bottom: 1.5px solid var(--wr-text-2);
+}
+
+.cmap-3d-hud {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 66px);
+  padding: 4px 7px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-xs);
+  background: var(--wr-page);
+  color: var(--wr-text-2);
+  font-size: calc(10px * var(--fs-s));
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.cmap-pixel-caption {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 3px 6px;
+  border: 1px solid var(--wr-accent);
+  border-radius: 0;
+  background: var(--wr-page);
+  color: var(--wr-accent);
+  font-size: calc(10px * var(--fs-s));
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cmap-pin {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  border: 2.5px solid var(--wr-accent);
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-page);
+  color: var(--wr-text);
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.cmap-pin-pixel {
+  width: 11px;
+  height: 11px;
+  border-radius: 0;
+  border-width: 2px;
+}
+
+.cmap-pin.is-selected {
+  background: var(--wr-accent);
+  border-color: var(--wr-page);
+  transform: translate(-50%, -50%) scale(1.35);
+}
+
+.cmap-pin-3d {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  border: 2.5px solid var(--wr-accent);
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-page);
+  color: var(--wr-text);
+  line-height: 1;
+  box-sizing: border-box;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.cmap-pin-3d.is-selected {
+  background: var(--wr-accent);
+  border-color: var(--wr-page);
+}
+
+.cmap-fav-dot {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: block;
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--wr-page);
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-accent);
+  box-sizing: border-box;
+}
+
+.cmap-pin.is-selected .cmap-fav-dot,
+.cmap-pin-3d.is-selected .cmap-fav-dot {
+  background: var(--wr-on-accent);
+}
+
+/* 标注：HTML 叠加层，字号固定在屏幕像素，不随地图缩放；与标记分离、互不遮挡 */
+.cmap-pin-label,
+.cmap-building-label,
+.cmap-pin-label-3d {
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+  padding: 1px 4px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-page);
+  color: var(--wr-text);
+  font-family: var(--wr-font-ui);
+  font-size: calc(11px * var(--fs-s));
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.cmap-pin-label.is-selected {
+  border-color: var(--wr-accent);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-weight: 700;
+}
+
+.cmap-building-label {
+  border-color: var(--wr-line);
+  border-radius: var(--wr-radius-xs);
+  background: var(--wr-page);
+  color: var(--wr-text-2);
+  font-weight: 500;
+  opacity: 0.94;
+}
+
+.cmap-pin-label-3d {
+  top: 0;
+  left: 0;
+}
+
+.cmap-pin-label-3d.is-selected {
+  border-color: var(--wr-accent);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-weight: 700;
+}
+
+.cmap-hint {
+  margin: 8px 4px 2px;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+  line-height: 1.5;
+}
+
+.cmap-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cmap-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--wr-accent);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-page);
+}
+
+.cmap-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cmap-detail-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cmap-cat-label {
+  padding: 2px 8px;
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+}
+
+.cmap-fav-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-page);
+  color: var(--wr-text-2);
+  font-family: inherit;
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cmap-fav-button.is-active {
+  border-color: var(--wr-accent);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+}
+
+.cmap-detail h2 {
+  margin: 0;
+  font-size: var(--wr-fs-title);
+  line-height: 1.35;
+  color: var(--wr-text);
+  overflow-wrap: anywhere;
+}
+
+.cmap-detail p {
+  margin: 0;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-2);
+  line-height: 1.6;
+}
+
+.cmap-tags {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.cmap-tag {
+  padding: 2px 7px;
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-surface);
+  color: var(--wr-text-3);
+  font-size: var(--wr-fs-cap);
+}
+
+.cmap-empty {
+  padding: 14px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-paper);
+  color: var(--wr-text-3);
+  font-size: var(--wr-fs-small);
+  line-height: 1.55;
+}
+
+.cmap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 440px;
+  overflow-y: auto;
+}
+
+.cmap-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--wr-radius-s);
+  background: transparent;
+  color: var(--wr-text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cmap-row:hover {
+  background: var(--wr-surface);
+}
+
+.cmap-row.is-active {
+  border-color: var(--wr-accent);
+  background: var(--wr-accent-weak);
+}
+
+.cmap-row-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-surface);
+  color: var(--wr-text-2);
+  font-size: var(--wr-fs-cap);
+  font-weight: 700;
+}
+
+.cmap-row.is-active .cmap-row-mark {
+  background: var(--wr-accent);
+  color: var(--wr-on-accent);
+}
+
+.cmap-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.cmap-row-text b {
+  font-size: var(--wr-fs-small);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cmap-row-text small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.cmap-foot {
+  margin: 0;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+  line-height: 1.6;
+}
+
+/* ---- 2D 真实几何 SVG 图层（全部走 token） ---- */
+.cmap-ground {
+  fill: var(--wr-paper);
+}
+
+.cmap-campus-boundary {
+  fill: var(--wr-page);
+  stroke: var(--wr-line-strong);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.cmap-outline-stroke {
+  stroke: var(--wr-line-strong);
+  stroke-width: 2.6;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.cmap-green {
+  fill: var(--wr-line);
+  fill-opacity: .62;
+  stroke: none;
+}
+
+.cmap-sports {
+  fill: var(--wr-paper);
+  stroke: var(--wr-line-strong);
+  stroke-width: .9;
+  stroke-linejoin: round;
+}
+
+.cmap-water {
+  fill: var(--wr-accent-weak);
+  fill-opacity: .92;
+  stroke: var(--wr-accent);
+  stroke-width: .7;
+  stroke-linejoin: round;
+}
+
+.cmap-road {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cmap-road-major {
+  stroke: var(--wr-line-strong);
+  stroke-width: 7.5;
+}
+
+.cmap-road-campus {
+  stroke: var(--wr-line-strong);
+  stroke-width: 4.2;
+  stroke-opacity: .78;
+}
+
+.cmap-road-service {
+  stroke: var(--wr-line);
+  stroke-width: 2.8;
+}
+
+.cmap-road-path {
+  stroke: var(--wr-line);
+  stroke-width: 1.8;
+  stroke-dasharray: 7 5;
+}
+
+.cmap-buildings-2d {
+  fill: var(--wr-line-strong);
+  stroke: var(--wr-page);
+  stroke-width: .7;
+  stroke-linejoin: round;
+}
+
+.cmap-selected-shape {
+  fill: var(--wr-accent-weak);
+  fill-opacity: .7;
+  stroke: var(--wr-accent);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.cmap-selected-pixel {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed var(--wr-accent);
+  background: transparent;
+  pointer-events: none;
+}
+
+/* 像素深放大（>5×）：隐藏 HTML 标注、图钉和虚线框，把整栋 sprite 完整让出来 */
+.cmap-canvas.is-pixel-deep .cmap-overlay,
+.cmap-canvas.is-pixel-deep .cmap-selected-pixel {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 像素视图关闭「显示名称」：图钉、标注和选中框全部隐藏，只看地图 */
+.cmap-canvas.is-names-off .cmap-overlay,
+.cmap-canvas.is-names-off .cmap-selected-pixel {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (max-width: 860px) {
+  .cmap-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .cmap-list {
+    max-height: 260px;
+  }
+}
+
+@media (max-width: 480px) {
+  .cmap-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .cmap-chip-fav {
+    margin-left: 0;
+  }
+
+  .cmap-stage {
+    padding: 8px;
+  }
+
+  .cmap-zoom {
+    top: 8px;
+    right: 8px;
+  }
+
+  .cmap-zoom button {
+    width: 32px;
+    height: 32px;
+  }
+
+  .cmap-compass {
+    top: 8px;
+    left: 8px;
+  }
+
+  .cmap-pixel-caption {
+    right: 8px;
+    bottom: 8px;
+  }
+
+  .cmap-scale {
+    left: 8px;
+    bottom: 8px;
+  }
+
+  .cmap-3d-hud {
+    left: 8px;
+    bottom: 8px;
+    max-width: calc(100% - 56px);
+  }
+}
+/* ================= 1.8.2：3D 回到地图页舞台 + 三张图共用名称开关 + 扩展包下载面板 ================= */
+
+/* 3D 舞台：和 2D/像素同宽，高度改按视口比例（WebGL 画布不锁 1000:688） */
+.cmap-canvas-3d {
+  aspect-ratio: auto;
+  height: clamp(280px, 54vh, 520px);
+}
+
+/* 3D 地名标签：进地图页后改浅色胶囊，跟 2D 标注共用同一套 --wr-* token */
+.cmap-3d-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
+}
+
+.cmap-3d-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px 0 3px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-page);
+  color: var(--wr-text);
+  font-family: var(--wr-font-ui);
+  font-size: var(--wr-fs-11);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  will-change: transform;
+}
+
+.cmap-3d-label.is-selected {
+  border-color: var(--wr-accent);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+}
+
+.cmap-3d-label-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  font-style: normal;
+  font-size: var(--wr-fs-10);
+  font-weight: 700;
+  color: var(--ct-k11);
+}
+
+.cmap-3d-label-fav {
+  margin-left: -1px;
+  color: var(--ct-gold);
+  font-style: normal;
+  font-size: var(--wr-fs-10);
+}
+
+/* 地点类别色块（从已下线的孪生大屏搬回来，3D 标签圆点用） */
+.cat-教学 { background: var(--ct-k12); }
+.cat-科研 { background: var(--ct-k13); }
+.cat-宿舍 { background: var(--ct-k14); }
+.cat-食堂 { background: var(--ct-k15); }
+.cat-运动 { background: var(--ct-k16); }
+.cat-服务 { background: var(--ct-k17); }
+.cat-地标 { background: var(--ct-k18); }
+
+/* 3D 小工具条：昼夜 / 俯视 / 自动旋转（右下角，和右上角缩放组分开） */
+.cmap-3d-tools {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cmap-3d-tools button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-page);
+  color: var(--wr-text);
+  cursor: pointer;
+}
+
+.cmap-3d-tools button[aria-pressed="true"] {
+  border-color: var(--wr-accent);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+}
+
+/* 扩展包下载面板（3D / 像素未下载时占住舞台） */
+.cmap-canvas.is-pack-wait {
+  aspect-ratio: auto;
+  height: clamp(300px, 52vh, 500px);
+  display: flex;
+  align-items: stretch;
+  cursor: default;
+}
+
+.cmap-pack {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.cmap-pack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(100%, 440px);
+  padding: 14px 16px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-page);
+  color: var(--wr-text-2);
+  font-size: var(--wr-fs-small);
+  line-height: 1.5;
+}
+
+.cmap-pack-card b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wr-text);
+  font-size: var(--wr-fs-body);
+}
+
+.cmap-pack-card p { margin: 0; }
+
+.cmap-pack-card small {
+  color: var(--wr-text-3);
+  font-size: var(--wr-fs-cap);
+  line-height: 1.45;
+}
+
+.cmap-pack-note { color: var(--wr-text-3); }
+.cmap-pack-error { color: var(--wr-danger); }
+
+.cmap-pack-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--wr-tap);
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-accent);
+  color: var(--wr-on-accent);
+  font-size: var(--wr-fs-body);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cmap-pack-download:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.cmap-pack-progress {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--wr-tap);
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid var(--wr-accent);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-page);
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-body);
+  font-weight: 600;
+}
+
+.cmap-pack-progress i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--wr-accent-weak);
+}
+
+.cmap-pack-progress span { position: relative; }

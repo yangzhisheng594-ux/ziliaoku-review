@@ -1,0 +1,99 @@
+/* ============================================================
+   Audit11.css — 1.0.97 上线前审计的样式收口
+   只做三件事，全部用后置覆盖、不改历史文件：
+   1) 视口高度 100dvh → 100dvh（安卓地址栏/键盘不再把整页顶动）
+   2) 抬起最小的几个字号（8/9/10px 的注脚在手机上真的看不见）
+   3) 做题页底栏与滑动容器：桌面铺满、阴影不被裁
+   ============================================================ */
+
+/* ---------- 1. 动态视口 ---------- */
+.app-shell { min-height: 100dvh; }
+body { min-height: 100dvh; }
+.reader-shell { height: 100dvh; }
+.paper-practice { min-height: calc(100dvh - 128px); }
+
+/* ---------- 2. 字号下限 ---------- */
+/* 这些是最小号注脚：桌面有 --fs-s 抬过，手机端是 1 倍，8-10px 基本读不出来 */
+.library-collection-pick-mark { font-size: var(--wr-fs-11); }
+.document-info span,
+.quick-action small,
+.stats-line > div small { font-size: var(--wr-fs-11); }
+.page-heading p,
+.document-info b,
+.breadcrumbs,
+.search-box input,
+.cover-title,
+.settings-row small,
+.nav-caption { font-size: max(11px, calc(11px * var(--fs-s, 1))); }
+
+/* 手机端 tabbar 只保留一套规格：高度和字号统一，避免四个文件互相覆盖 */
+@media (max-width: 760px) {
+  .mobile-tabbar {
+    height: calc(var(--tabbar-h, 60px) + env(safe-area-inset-bottom, 0px));
+    padding: 5px 4px env(safe-area-inset-bottom, 0px);
+  }
+  .mobile-tabbar button {
+    min-width: 0;
+    flex: 1;
+    font-size: var(--wr-fs-11);
+    gap: 4px;
+  }
+  .mobile-tabbar button svg { width: 24px; height: 24px; }
+}
+
+/* ---------- 3. 做题页 ---------- */
+/* 题号条：桌面别只盖中间 760，两侧会露出下面的内容 */
+@media (min-width: 761px) {
+  .paper-nav { max-width: none; padding: 10px max(16px, calc((100vw - 860px) / 2)); }
+}
+/* 滑动容器要给卡片阴影留出呼吸位，否则圆角和阴影被 overflow 切平 */
+.paper-swipe {
+  overflow: hidden;
+  padding: 2px 6px 10px;
+  margin: -2px -6px -10px;
+}
+/* 拖动时要允许用户复制题干；只在真正横向拖动的那一下由脚本临时禁用 */
+.paper-swipe { user-select: text; -webkit-user-select: text; }
+.paper-swipe:active { user-select: none; -webkit-user-select: none; }
+
+/* ---------- 4. 对错色改成变量，方便以后统一改 ---------- */
+:root {
+  --ok-bg: var(--c-eaf7ef);
+  --ok-fg: var(--c-1c6b45);
+  --bad-bg: var(--c-fff0ee);
+  --bad-fg: var(--c-9b3129);
+  --paper-nav-bg: var(--wr-page);
+}
+.paper-result-pill { background: var(--ok-bg); color: var(--ok-fg); }
+.paper-result-pill.is-bad { background: var(--bad-bg); color: var(--bad-fg); }
+.paper-option.is-correct { border-color: var(--c-2f8a5c); background: var(--ok-bg); color: var(--ok-fg); }
+.paper-option.is-wrong { border-color: var(--c-c65a52); background: var(--bad-bg); color: var(--bad-fg); }
+
+/* 留言发送失败提示 */
+.paper-comment-error {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bad-bg);
+  color: var(--bad-fg);
+  font-size: var(--wr-fs-12);
+  line-height: 1.5;
+}
+
+/* ---------- 沉浸模式：阅读区轻点收起上下左右工具栏，再点恢复（GoodNotes 式） ---------- */
+.reader-shell.is-immersive .reader-topbar,
+.reader-shell.is-immersive .reader-rail,
+.reader-shell.is-immersive .reader-inspector,
+.reader-shell.is-immersive .pdf-toolbar,
+.reader-shell.is-immersive .pdf-bottom-controls,
+.reader-shell.is-immersive .pdf-zoom-float,
+.reader-shell.is-immersive .pdf-side-button,
+.reader-shell.is-immersive .pdf-thumbnails {
+  display: none !important;
+}
+.reader-shell.is-immersive.is-pdf .pdf-stage {
+  padding: calc(8px + var(--safe-top, 0px)) 8px calc(8px + var(--safe-bottom, 0px)) !important;
+}
+.reader-shell.is-immersive:not(.is-pdf) .reader-content {
+  padding-top: calc(10px + var(--safe-top, 0px)) !important;
+}

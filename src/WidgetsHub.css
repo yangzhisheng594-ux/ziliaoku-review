@@ -1,0 +1,69 @@
+/* 3.0 桌面小组件中心：干净网格 + 原生观感预览 */
+
+.wg-page { max-width: 960px; }
+.wg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.wg-head h1 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: var(--wr-fs-fb-title); }
+.wg-refresh { flex-shrink: 0; width: 36px; height: 36px; padding: 0; border-radius: 50%; }
+.wg-refresh.is-spinning svg { animation: wg-spin 0.9s linear infinite; }
+@keyframes wg-spin { to { transform: rotate(360deg); } }
+
+.wg-toast { margin: 10px 0 2px; padding: 9px 12px; border-radius: 12px; background: var(--c-fb-blue-50); border: 1px solid var(--c-fb-blue-200); color: var(--c-fb-blue-700); font-size: var(--wr-fs-fb-sm); line-height: 1.5; }
+.wg-toast.is-warn { background: var(--c-fb-amber-50); border-color: var(--c-fb-amber-200); color: var(--c-fb-amber-800); }
+
+.wg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; margin-top: 12px; align-items: start; }
+
+.wg-tile { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.wg-tile-meta { display: flex; align-items: center; gap: 8px; padding: 0 2px; min-height: 30px; }
+.wg-tile-meta b { font-size: var(--wr-fs-fb-md); color: var(--wr-text, var(--c-fb-slate-900)); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wg-size { flex-shrink: 0; font-size: var(--wr-fs-fb-2xs); font-weight: 600; color: var(--wr-text-2, var(--c-fb-muted)); line-height: 16px; }
+.wg-add { flex-shrink: 0; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 0; background: var(--c-fb-blue-500); color: var(--c-fb-white); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.wg-add:hover { background: var(--c-fb-blue-600); }
+
+/* 预览：直接就是桌面上那张卡，不再套模拟壁纸/渐变底 */
+.wv-preview { position: relative; width: 100%; display: flex; }
+.wv-4x2 { min-height: 118px; }
+.wv-4x1 { min-height: 76px; }
+.wv-2x2 { min-height: 118px; }
+
+/* 与原生 widget_card_bg.xml 对齐：浅蓝白底、20 圆角、1px var(--c-fb-line) 描边 */
+.wv-card {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 11px 12px;
+  border-radius: 16px;
+  background: var(--c-fb-page);
+  border: 1px solid var(--c-fb-line);
+  box-shadow: 0 2px 10px var(--c-fb-shadow-5);
+  color: var(--c-fb-ink);
+  font-family: 'MiSans', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  overflow: hidden;
+}
+.wv-card.is-compact { justify-content: center; gap: 3px; }
+.wv-title { color: var(--c-fb-blue-500); font-size: var(--wr-fs-fb-sm); font-weight: 700; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wv-lines { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.wv-line { font-size: var(--wr-fs-fb-xs); line-height: 1.45; color: var(--c-fb-ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wv-footer { margin-top: 6px; font-size: var(--wr-fs-fb-2xs); color: var(--c-fb-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wv-card.is-compact .wv-footer { margin-top: 0; }
+.wv-compact-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.wv-compact-row .wv-line { flex: 1; min-width: 0; }
+.wv-compact-row .wv-footer { flex-shrink: 0; max-width: 46%; }
+
+.wv-grid-card { gap: 6px; }
+.wv-grid-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; flex: 1; }
+.wv-grid-btn { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 7px 4px; border-radius: 10px; background: var(--c-fb-page); border: 1px solid var(--c-fb-line); color: var(--c-fb-ink-soft); font-size: var(--wr-fs-fb-xs); font-weight: 600; white-space: nowrap; }
+.wv-grid-btn svg { color: var(--c-fb-blue-500); flex-shrink: 0; }
+
+/* 折叠的自定义区 */
+.wg-custom { margin-top: 18px; border-radius: 16px; border: 1px solid var(--wr-line, var(--c-fb-line-soft)); background: var(--wr-page, var(--c-fb-white)); padding: 10px 12px; }
+.wg-custom summary { cursor: pointer; font-size: var(--wr-fs-fb-sm); color: var(--wr-text-2, var(--c-fb-slate-500)); user-select: none; }
+.wg-custom-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: var(--wr-fs-fb-md); }
+.wg-custom-row label { flex: 1; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.wg-custom-row .np-btn { padding: 3px 7px; }
+
+@media (max-width: 680px) {
+  .wg-grid { grid-template-columns: 1fr; gap: 14px; }
+  .wv-4x2 { min-height: 0; }
+}

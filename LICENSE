@@ -1,0 +1,45 @@
+Copyright (c) 2026 杨志胜（yangzhisheng594-ux）. All Rights Reserved.
+版权所有，保留一切权利。
+
+资料哭（Ziliaoku）专有软件许可协议
+Proprietary Software License
+
+一、权利归属
+本软件（含源代码、界面设计、文档、图标、数据接口定义及相关素材）的著作权及其他一切知识产权，均归著作权人杨志胜所有。
+
+二、禁止行为
+未经著作权人事先书面许可，任何人不得实施下列行为：
+1. 复制、传播、发布、出租、出售本软件或其任何部分；
+2. 修改、改编、翻译、演绎本软件，或基于本软件创作衍生作品；
+3. 反向工程、反编译、反汇编，或以其他方式试图获取本软件源代码；
+4. 将本软件或其任何部分用于商业用途，包括但不限于二次分发、集成销售、SaaS 提供、广告变现；
+5. 移除、遮蔽或篡改本软件中的版权声明、商标、标识或其他权利声明。
+
+三、许可范围
+著作权人可另行以书面形式（含电子形式）授予特定主体有限、非独占、不可转让的使用许可。未获书面许可的，不视为授予任何许可。
+
+四、协议终止
+违反本协议任一条款的，本协议项下授予的全部权利自动终止，使用者应立即停止使用并删除本软件的全部副本。
+
+五、免责声明
+本软件按"现状"提供，不附带任何明示或默示的保证，包括但不限于适销性、特定用途适用性及不侵权的保证。在任何情况下，著作权人均不对因使用或无法使用本软件而产生的任何索赔、损害或其他责任承担责任。
+
+六、适用法律
+本协议适用中华人民共和国法律。因本协议引起的争议，由著作权人住所地有管辖权的人民法院管辖。
+
+---
+
+ENGLISH
+
+Copyright (c) 2026 Yang Zhisheng (yangzhisheng594-ux). All Rights Reserved.
+
+This software, including its source code, user interface, documentation, icons, and related assets, is proprietary and confidential. No part of it may be copied, modified, distributed, sublicensed, reverse engineered, decompiled, or used for any commercial purpose without the prior written permission of the copyright holder.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+For licensing inquiries, contact the copyright holder.
+
+---
+
+第三方组件不在本许可证范围内，各自保留原许可证与版权，见 THIRD_PARTY_NOTICES.md。
+Third-party components are licensed separately — see THIRD_PARTY_NOTICES.md.

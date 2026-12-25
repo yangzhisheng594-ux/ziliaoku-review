@@ -1,0 +1,472 @@
+/* 校园生活页：与 CampusPage / ToolsPage 同一套品牌规范，只用 theme.css token，无投影无渐变。 */
+.life-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--wr-text);
+  padding-bottom: 32px;
+}
+
+.life-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: var(--wr-fs-page);
+  font-weight: 700;
+  color: var(--wr-text);
+}
+
+.life-head p {
+  margin: 0;
+  max-width: 720px;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-3);
+  line-height: 1.55;
+}
+
+.life-notice {
+  padding: 10px 14px;
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-small);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.life-notice.is-error {
+  background: var(--wr-surface);
+  color: var(--wr-danger);
+}
+
+.life-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-surface);
+}
+
+.life-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 4px 2px;
+  border: none;
+  border-radius: var(--wr-radius-s);
+  background: transparent;
+  color: var(--wr-text-2);
+  font-family: inherit;
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.life-tab:hover {
+  color: var(--wr-text);
+}
+
+.life-tab.is-active {
+  background: var(--wr-page);
+  color: var(--wr-accent);
+}
+
+.life-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.life-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.life-section-title b {
+  font-size: var(--wr-fs-title);
+  color: var(--wr-text);
+}
+
+.life-section-title small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.life-filter-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.life-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+  box-sizing: border-box;
+}
+
+.life-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.life-field.is-wide {
+  grid-column: 1 / -1;
+}
+
+.life-field input,
+.life-field select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-paper);
+  color: var(--wr-text);
+  font-family: inherit;
+  font-size: var(--wr-fs-body);
+}
+
+.life-field input:focus,
+.life-field select:focus {
+  outline: none;
+  border-color: var(--wr-accent);
+}
+
+.life-form-submit {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.life-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-page);
+  color: var(--wr-text);
+  font-family: inherit;
+  font-size: var(--wr-fs-small);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.life-button:hover {
+  border-color: var(--wr-accent);
+  color: var(--wr-accent);
+}
+
+.life-button-primary {
+  border-color: var(--wr-accent);
+  background: var(--wr-accent);
+  color: var(--wr-on-accent);
+}
+
+.life-button-primary:hover {
+  border-color: var(--wr-accent-press);
+  background: var(--wr-accent-press);
+  color: var(--wr-on-accent);
+}
+
+.life-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.life-mini {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: var(--wr-fs-cap);
+}
+
+.life-icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--wr-radius-s);
+  background: transparent;
+  color: var(--wr-text-3);
+  cursor: pointer;
+}
+
+.life-icon-button:hover {
+  background: var(--wr-surface);
+  color: var(--wr-text);
+}
+
+.life-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.life-inline-actions small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+  line-height: 1.45;
+}
+
+.life-empty {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-paper);
+  color: var(--wr-text-3);
+  font-size: var(--wr-fs-small);
+  line-height: 1.6;
+}
+
+.life-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.life-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-page);
+  box-sizing: border-box;
+}
+
+.life-card.is-washing,
+.life-card.is-using,
+.life-card.is-reserved,
+.life-card.is-checked,
+.life-card.is-done {
+  border-color: var(--wr-accent);
+}
+
+.life-card.is-broken,
+.life-card.is-cancelled {
+  background: var(--wr-paper);
+}
+
+.life-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.life-card-head > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.life-card-head b {
+  font-size: var(--wr-fs-body);
+  font-weight: 700;
+  color: var(--wr-text);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.life-card-head small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.life-chip {
+  flex: none;
+  max-width: 48%;
+  padding: 2px 8px;
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-surface);
+  color: var(--wr-text-2);
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.life-chip.is-using,
+.life-chip.is-washing,
+.life-chip.is-reserved,
+.life-chip.is-checked {
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+}
+
+.life-chip.is-broken {
+  background: var(--wr-page);
+  color: var(--wr-danger);
+  border: 1px solid var(--wr-line);
+}
+
+.life-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.life-more {
+  padding: 10px 12px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-paper);
+  color: var(--wr-text-2);
+  font-size: var(--wr-fs-small);
+  line-height: 1.55;
+}
+
+.life-more summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.life-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.life-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-page);
+}
+
+.life-row > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.life-row b {
+  font-size: var(--wr-fs-small);
+  font-weight: 600;
+  color: var(--wr-text);
+  overflow-wrap: anywhere;
+}
+
+.life-row small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.life-active {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--wr-accent);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-accent-weak);
+}
+
+.life-active > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.life-active b {
+  color: var(--wr-text);
+  font-size: var(--wr-fs-body);
+  overflow-wrap: anywhere;
+}
+
+.life-active small {
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.life-kaoyan-hero {
+  border-color: var(--wr-accent);
+  background: var(--wr-paper);
+}
+
+.life-kaoyan-days {
+  font-size: var(--wr-fs-page);
+  font-weight: 700;
+  color: var(--wr-accent);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.life-kaoyan-hero .life-filter-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.life-kaoyan-add {
+  min-height: 42px;
+}
+
+.life-foot {
+  margin: 0;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .life-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .life-form,
+  .life-filter-row,
+  .life-kaoyan-hero .life-filter-row {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,701 @@
+.calendar-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--wr-text);
+  padding-bottom: 32px;
+}
+
+.calendar-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.calendar-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: var(--wr-fs-page);
+  font-weight: 700;
+  color: var(--wr-text);
+}
+
+.calendar-head p {
+  margin: 0;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-3);
+}
+
+.calendar-head-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.calendar-file {
+  display: none;
+}
+
+.calendar-notice {
+  padding: 10px 14px;
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-small);
+  font-weight: 600;
+}
+
+.calendar-notice.is-error {
+  background: var(--wr-surface);
+  color: var(--wr-danger);
+}
+
+.calendar-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.calendar-countdown,
+.calendar-target-card,
+.calendar-month-card,
+.calendar-form-card,
+.calendar-upcoming-card,
+.calendar-help {
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+  padding: 16px;
+}
+
+.calendar-countdown {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--wr-accent-weak);
+  border-color: transparent;
+}
+
+.calendar-countdown-label {
+  font-size: var(--wr-fs-cap);
+  font-weight: 700;
+  color: var(--wr-text-3);
+  letter-spacing: .04em;
+}
+
+.calendar-countdown > b {
+  font-size: var(--wr-fs-title);
+  color: var(--wr-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-countdown > p {
+  margin: 6px 0 0;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-2);
+}
+
+.calendar-countdown > small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.calendar-countdown-days {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 2px 0;
+}
+
+.calendar-countdown-days strong {
+  font-size: calc(56px * var(--fs-l));
+  line-height: 1;
+  font-weight: 800;
+  color: var(--wr-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-countdown-days span {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--wr-fs-title);
+  font-weight: 700;
+  color: var(--wr-text);
+  padding-bottom: 4px;
+}
+
+.calendar-countdown-days small {
+  margin-top: 2px;
+  font-size: var(--wr-fs-cap);
+  font-weight: 500;
+  color: var(--wr-text-3);
+}
+
+.calendar-target-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calendar-inline-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 142px;
+  gap: 8px;
+}
+
+.calendar-inline-form input,
+.calendar-form-card input,
+.calendar-form-card select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-paper);
+  color: var(--wr-text);
+  font-size: var(--wr-fs-body);
+  box-sizing: border-box;
+}
+
+.calendar-inline-form input:focus,
+.calendar-form-card input:focus,
+.calendar-form-card select:focus {
+  outline: none;
+  border-color: var(--wr-accent);
+}
+
+.calendar-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.calendar-hint {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.calendar-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.calendar-month-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.calendar-month-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.calendar-month-bar b {
+  font-size: var(--wr-fs-title);
+}
+
+.calendar-month-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.calendar-icon-button,
+.calendar-today-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-page);
+  color: var(--wr-text-2);
+  font-size: var(--wr-fs-small);
+  cursor: pointer;
+}
+
+.calendar-icon-button.is-danger {
+  color: var(--wr-danger);
+  border-color: transparent;
+  background: transparent;
+}
+
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.calendar-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  min-height: 44px;
+  padding: 5px 2px 3px;
+  border: 1px solid transparent;
+  border-radius: var(--wr-radius-s);
+  background: transparent;
+  color: var(--wr-text);
+  font-size: var(--wr-fs-small);
+  cursor: pointer;
+}
+
+.calendar-cell:hover {
+  background: var(--wr-surface);
+}
+
+.calendar-cell.is-out {
+  color: var(--wr-text-3);
+  opacity: .45;
+}
+
+.calendar-cell.is-today {
+  border-color: var(--wr-accent);
+  font-weight: 800;
+  color: var(--wr-accent);
+}
+
+.calendar-cell.is-selected {
+  background: var(--wr-accent-weak);
+  font-weight: 700;
+}
+
+.calendar-dots {
+  display: flex;
+  gap: 2px;
+  height: 4px;
+}
+
+.calendar-dots b {
+  width: 4px;
+  height: 4px;
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-accent);
+}
+
+.calendar-dots.kind-exam b {
+  background: var(--wr-danger);
+}
+
+.calendar-dots.kind-holiday b {
+  background: var(--wr-text-3);
+}
+.calendar-dots b.kind-exam {
+  background: var(--wr-danger);
+}
+.calendar-dots b.kind-holiday {
+  background: var(--wr-text-3);
+}
+
+.calendar-selected-list,
+.calendar-upcoming-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calendar-list-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--wr-fs-small);
+}
+
+.calendar-list-title small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+  font-weight: 500;
+}
+
+.calendar-event-row,
+.calendar-upcoming-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--wr-line);
+}
+
+.calendar-event-row > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.calendar-event-row b,
+.calendar-upcoming-row b {
+  font-size: var(--wr-fs-body);
+  font-weight: 600;
+  color: var(--wr-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-event-row small,
+.calendar-upcoming-row small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.calendar-kind-tag {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--wr-radius-xs);
+  background: var(--wr-surface);
+  color: var(--wr-text-2);
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+}
+
+.calendar-kind-tag.kind-exam {
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+}
+
+.calendar-kind-tag.kind-holiday {
+  background: var(--wr-surface);
+  color: var(--wr-text-2);
+}
+
+.calendar-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.calendar-form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.calendar-form-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.calendar-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.calendar-submit {
+  width: 100%;
+  justify-content: center;
+}
+.calendar-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.calendar-form-actions .calendar-submit {
+  flex: 1;
+  width: auto;
+}
+
+.calendar-upcoming-row {
+  justify-content: space-between;
+}
+
+.calendar-upcoming-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: 2px 8px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--wr-text);
+}
+
+.calendar-upcoming-main .calendar-kind-tag {
+  grid-row: 1 / 3;
+}
+
+.calendar-upcoming-main b,
+.calendar-upcoming-main small {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.calendar-days-badge {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-cap);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.calendar-empty-line {
+  margin: 4px 0;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-3);
+}
+
+.calendar-more-button {
+  border: none;
+  background: transparent;
+  padding: 4px 0;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-accent);
+  cursor: pointer;
+  text-align: center;
+}
+
+.calendar-help {
+  padding: 12px 16px;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-2);
+}
+
+.calendar-help summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.calendar-help p {
+  margin: 8px 0 0;
+  line-height: 1.55;
+}
+
+@media (max-width: 760px) {
+  .calendar-top,
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .calendar-countdown-days strong {
+    font-size: calc(40px * var(--fs-l));
+  }
+
+  .calendar-form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .calendar-cell {
+    min-height: 42px;
+  }
+}
+
+/* 多倒数日：列表卡片 + 内联新增/编辑行，全部走 wr token */
+.calendar-countdowns-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+  padding: 16px;
+}
+
+.calendar-countdown-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 148px auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.calendar-countdown-add input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-paper);
+  color: var(--wr-text);
+  font-family: inherit;
+  font-size: var(--wr-fs-body);
+}
+
+.calendar-countdown-add input:not([type="checkbox"]):focus {
+  outline: none;
+  border-color: var(--wr-accent);
+}
+
+.calendar-repeat-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-2);
+  cursor: pointer;
+}
+
+.calendar-repeat-toggle input {
+  accent-color: var(--wr-accent);
+}
+
+.calendar-countdown-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.calendar-countdown-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-page);
+}
+
+.calendar-countdown-item.is-pinned {
+  border-color: var(--wr-accent);
+}
+
+.calendar-countdown-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.calendar-countdown-item-head b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--wr-fs-body);
+  font-weight: 600;
+  color: var(--wr-text);
+}
+
+.calendar-pin-tag {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: var(--wr-radius-pill);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+}
+
+.calendar-countdown-item-days {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 36px;
+}
+
+.calendar-countdown-item-days strong {
+  font-size: calc(34px * var(--fs-l));
+  line-height: 1;
+  font-weight: 800;
+  color: var(--wr-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-countdown-item-days strong.is-today-text {
+  font-size: var(--wr-fs-22);
+}
+
+.calendar-countdown-item-days span {
+  font-size: var(--wr-fs-small);
+  font-weight: 600;
+  color: var(--wr-text-2);
+}
+
+.calendar-countdown-item.is-past .calendar-countdown-item-days strong,
+.calendar-countdown-item.is-past .calendar-countdown-item-days span {
+  color: var(--wr-text-3);
+}
+
+.calendar-countdown-item > small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.calendar-countdown-item-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: auto;
+}
+
+.calendar-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-page);
+  color: var(--wr-text-3);
+  cursor: pointer;
+}
+
+.calendar-icon-button:hover {
+  background: var(--wr-surface);
+  color: var(--wr-text);
+}
+
+.calendar-icon-button.is-pinned {
+  border-color: var(--wr-accent);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+}
+
+.calendar-icon-button.is-danger:hover {
+  color: var(--wr-danger);
+}
+
+@media (max-width: 760px) {
+  .calendar-countdown-add {
+    grid-template-columns: minmax(0, 1fr) 148px;
+  }
+
+  .calendar-countdown-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

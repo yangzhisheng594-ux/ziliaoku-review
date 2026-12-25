@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>华农图书馆 · 构件级拆解样板</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #9db6cf; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+    #stage { position: fixed; inset: 0; }
+    #title { position: fixed; left: 18px; top: 16px; padding: 8px 14px; border-radius: 10px; background: rgba(16, 24, 36, 0.62); color: #fff; backdrop-filter: blur(8px); line-height: 1.35; pointer-events: none; }
+    #title b { font-size: 16px; display: block; letter-spacing: 0.5px; }
+    #title span { font-size: 12px; opacity: 0.82; }
+    #hud { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 999px; background: rgba(16, 24, 36, 0.68); color: #fff; backdrop-filter: blur(10px); font-size: 13px; user-select: none; }
+    #hud input[type=range] { width: 230px; accent-color: #6fc3ff; }
+    #hud .val { width: 42px; text-align: right; font-variant-numeric: tabular-nums; opacity: 0.9; }
+    #hud label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    #hud button { border: 0; border-radius: 999px; padding: 6px 14px; background: #2f7fd6; color: #fff; font-size: 13px; cursor: pointer; }
+    #hud button.ghost { background: rgba(255, 255, 255, 0.14); }
+    #err { position: fixed; left: 18px; bottom: 70px; color: #7a1010; font: 12px/1.4 monospace; white-space: pre-wrap; max-width: 70vw; }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="title"><b>华中农业大学 · 图书馆</b><span id="sub">构件级精模样板　·　拖动旋转 / 滚轮缩放 / 右键平移</span></div>
+  <div id="hud">
+    <button id="btnToggle" class="ghost">拆解</button>
+    <input id="slider" type="range" min="0" max="100" value="0" step="1" />
+    <span class="val" id="val">0%</span>
+    <label><input id="spin" type="checkbox" />自动旋转</label>
+  </div>
+  <div id="err"></div>
+
+  <script type="module">
+    import * as THREE from 'three'
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+
+    // 离线样板（不参与 npm run build）：vite dev 打开 /tools/library-explode.html
+    // 模型由 scripts/blender/build_library.py 生成到 E:/zlk-build/models/library.glb
+    // 每个 mesh 的 extras: cat / ex,ey,ez（Blender 米制：东/北/上）/ story
+    const GLB_URL = new URLSearchParams(location.search).get('glb') || '/output/library-sample/library.glb'
+    const errEl = document.getElementById('err')
+    const slider = document.getElementById('slider')
+    const valEl = document.getElementById('val')
+    const spinEl = document.getElementById('spin')
+    const btnToggle = document.getElementById('btnToggle')
+
+    const stage = document.getElementById('stage')
+    const renderer = new THREE.WebGLRenderer({ antialias: true })
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    renderer.setSize(innerWidth, innerHeight)
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 0.92
+    stage.appendChild(renderer.domElement)
+
+    const scene = new THREE.Scene()
+    scene.background = new THREE.Color(0x9db6cf)
+    // 环境贴图：让金属/玻璃有反射（否则 GLB 里的金属材质渲成死黑）
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    scene.environmentIntensity = 0.16
+
+    const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.5, 2000)
+    camera.position.set(165, 118, 222)
+
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.target.set(0, 22, 0)
+    controls.enableDamping = true
+    controls.dampingFactor = 0.08
+    controls.minDistance = 20
+    controls.maxDistance = 620
+    controls.maxPolarAngle = Math.PI * 0.495
+    controls.autoRotateSpeed = 0.9
+
+    // 灯光：白天晴空
+    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x5d6a55, 0.22)
+    scene.add(hemi)
+    const sun = new THREE.DirectionalLight(0xfff2dd, 2.5)
+    sun.position.set(-95, 160, 110)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(2048, 2048)
+    sun.shadow.camera.left = -170
+    sun.shadow.camera.right = 170
+    sun.shadow.camera.top = 170
+    sun.shadow.camera.bottom = -170
+    sun.shadow.camera.near = 20
+    sun.shadow.camera.far = 520
+    sun.shadow.bias = -0.0004
+    scene.add(sun)
+    const rim = new THREE.DirectionalLight(0xbcd6ff, 0.28)
+    rim.position.set(120, 80, -140)
+    scene.add(rim)
+
+    // 地面
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(420, 64),
+      new THREE.MeshStandardMaterial({ color: 0x8a9a7c, roughness: 1 }),
+    )
+    ground.rotation.x = -Math.PI / 2
+    ground.position.y = -0.05
+    ground.receiveShadow = true
+    scene.add(ground)
+
+    const items = []
+    let model = null
+    let explode = 0
+
+    function applyExplode(t) {
+      explode = t
+      for (const it of items) it.mesh.position.copy(it.base).addScaledVector(it.dir, t)
+    }
+
+    slider.addEventListener('input', () => {
+      const t = Number(slider.value) / 100
+      valEl.textContent = `${slider.value}%`
+      btnToggle.textContent = t > 0.5 ? '组装' : '拆解'
+      applyExplode(t)
+    })
+    btnToggle.addEventListener('click', () => {
+      const to = Number(slider.value) > 50 ? 0 : 100
+      slider.value = String(to)
+      slider.dispatchEvent(new Event('input'))
+    })
+    spinEl.addEventListener('change', () => { controls.autoRotate = spinEl.checked })
+
+    new GLTFLoader().load(GLB_URL, (gltf) => {
+      model = gltf.scene
+      model.traverse((o) => {
+        if (!o.isMesh) return
+        o.castShadow = true
+        o.receiveShadow = true
+        const ud = o.userData || {}
+        // 玻璃加一点环境反射，避免在无天空盒的场景里发黑
+        if (ud.cat === 'glass' && o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 3.2
+        // Blender(x东,y北,z上) → three(x, z, -y)
+        const worldDir = new THREE.Vector3(Number(ud.ex) || 0, Number(ud.ez) || 0, -(Number(ud.ey) || 0))
+        // 转到父节点局部坐标（若父节点带旋转）
+        const pq = new THREE.Quaternion()
+        o.parent.getWorldQuaternion(pq)
+        const dir = worldDir.applyQuaternion(pq.invert())
+        items.push({ mesh: o, base: o.position.clone(), dir })
+      })
+      scene.add(model)
+      document.getElementById('sub').textContent = `构件级精模样板　${items.length} 件构件　·　拖动旋转 / 滚轮缩放 / 右键平移`
+      const box = new THREE.Box3().setFromObject(model)
+      const size = box.getSize(new THREE.Vector3())
+      console.log('[library] meshes', items.length, 'size', size.x.toFixed(1), size.y.toFixed(1), size.z.toFixed(1), 'cats', [...new Set(items.map(i => i.mesh.userData.cat))].join(','))
+      const t = Number(slider.value) / 100
+      if (t > 0) applyExplode(t)
+      window.__zlkLibrary = {
+        meshes: items.length,
+        cats: [...new Set(items.map(i => i.mesh.userData.cat))],
+        setExplode: (v) => { slider.value = String(Math.round(v * 100)); slider.dispatchEvent(new Event('input')) },
+        camera: (x, y, z, tx, ty, tz) => { camera.position.set(x, y, z); controls.target.set(tx, ty, tz); controls.update() },
+      }
+      window.__ready = true
+    }, undefined, (e) => {
+      errEl.textContent = 'GLB 加载失败: ' + (e && e.message ? e.message : e)
+    })
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight
+      camera.updateProjectionMatrix()
+      renderer.setSize(innerWidth, innerHeight)
+    })
+
+    renderer.setAnimationLoop(() => {
+      controls.update()
+      renderer.render(scene, camera)
+    })
+  </script>
+</body>
+</html>

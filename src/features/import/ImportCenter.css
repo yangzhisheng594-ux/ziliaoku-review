@@ -1,0 +1,213 @@
+/**
+ * 导入中心样式。
+ * 只引用全局设计变量，不新增品牌色；类型徽标统一用蓝色弱底 + 蓝字。
+ */
+.import-center {
+  width: min(460px, 100%);
+  max-height: min(82vh, 720px);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.import-center .import-menu-title {
+  position: relative;
+  padding: 14px 20px 10px;
+  flex: none;
+}
+.import-center .import-menu-title.has-back { padding-left: 54px; }
+.import-help-back {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+}
+
+.import-center-scroll {
+  overflow-y: auto;
+  padding: 0 20px calc(16px + env(safe-area-inset-bottom, 0px));
+  -webkit-overflow-scrolling: touch;
+}
+
+.import-recent {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 14px;
+  border: 1px solid var(--wr-accent-weak);
+  border-radius: 16px;
+  background: var(--wr-accent-weak);
+  color: var(--wr-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.import-recent:disabled,
+.import-kind:disabled,
+.import-transfer:disabled { opacity: .55; cursor: default; }
+
+.import-recent-icon {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: var(--wr-page);
+  color: var(--wr-accent);
+}
+
+.import-recent > span:nth-child(2) {
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+
+.import-recent b { font-size: var(--wr-fs-15); font-weight: 600; }
+.import-recent small { color: var(--wr-text-2); font-size: var(--wr-fs-12); }
+.import-recent > svg { color: var(--wr-text-3); flex: none; }
+
+.import-center-label {
+  margin: 18px 0 9px;
+  color: var(--wr-text-3);
+  font-size: var(--wr-fs-12);
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+
+.import-center-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.import-kind {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 10px;
+  border: 1px solid var(--wr-line);
+  border-radius: 13px;
+  background: var(--wr-page);
+  color: var(--wr-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.import-kind:active,
+.import-recent:active,
+.import-transfer:active { background: var(--wr-accent-weak); }
+
+.import-kind-badge {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-10);
+  font-weight: 700;
+  letter-spacing: .03em;
+}
+
+.import-kind > span:last-child {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.import-kind b { font-size: var(--wr-fs-14); font-weight: 600; }
+.import-kind small {
+  overflow: hidden;
+  color: var(--wr-text-3);
+  font-size: var(--wr-fs-11);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.import-transfer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-top: 10px;
+  padding: 14px 2px;
+  border: 0;
+  border-top: 1px solid var(--wr-line);
+  background: none;
+  color: var(--wr-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.import-transfer > svg:first-child { flex: none; color: var(--wr-accent); }
+.import-transfer > span { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.import-transfer b { font-size: var(--wr-fs-14); font-weight: 600; }
+.import-transfer small { color: var(--wr-text-3); font-size: var(--wr-fs-12); line-height: 1.4; }
+.import-transfer > svg:last-child { flex: none; color: var(--wr-text-3); }
+
+.import-center-tip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  color: var(--wr-text-3);
+  font-size: var(--wr-fs-11);
+  line-height: 1.5;
+}
+
+.import-center-tip svg { flex: none; color: var(--wr-accent); }
+
+.import-help {
+  padding: 4px 22px calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+.import-help-icon {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 12px;
+  border-radius: 15px;
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+}
+
+.import-help p {
+  margin: 0 0 11px;
+  color: var(--wr-text-2);
+  font-size: var(--wr-fs-13);
+  line-height: 1.75;
+}
+
+.import-help-note {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--wr-surface);
+  color: var(--wr-text-2) !important;
+}
+
+.import-help .button { width: 100%; margin-top: 4px; }
+
+/* 直接跳微信 / QQ 的两个动作并排，别让它们和「知道了」抢主次 */
+.import-help-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.import-help-actions .button { width: 100%; margin: 0; }
+
+@media (max-width: 420px) {
+  .import-center-grid { gap: 7px; }
+  .import-kind { padding: 10px 8px; }
+  .import-kind-badge { width: 32px; height: 32px; font-size: var(--wr-fs-9); }
+}

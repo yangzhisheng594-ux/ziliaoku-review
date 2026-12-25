@@ -1,0 +1,56 @@
+/* ============================================================
+   Desktop.css — 桌面端细化（只在 ≥761px 生效，手机端零影响）
+   字体大小由 theme.css 的 --fs-* 系数统一抬，这里只处理
+   字变大之后的呼吸、宽度、hover 和滚动条。
+   ============================================================ */
+
+@media (min-width: 761px) {
+  /* 1. 阅读宽度：内容不贴着侧栏一路铺到屏幕右边 */
+  .page-content { max-width: 1240px; }
+
+  /* 2. 「我」页居中，别贴着左边留一大片空 */
+  .weread-me { margin-left: auto; margin-right: auto; }
+
+  /* 3. 顶栏和侧栏：字大了，行高一起给，不然挤 */
+  .topbar { height: 60px; }
+  .nav-item { min-height: 46px; }
+  .brand-row { font-size: var(--wr-fs-20); }
+
+  /* 4. 列表行随字长高 */
+  .settings-row, .note-row { min-height: 78px; }
+  .paper-doc-row, .paper-doc-section-row { padding-top: 15px; padding-bottom: 15px; }
+  .weread-me .me-list > button, .weread-me .me-duo > button { padding-top: 18px; padding-bottom: 18px; }
+
+  /* 5. 桌面有鼠标：行悬停给一点底色反馈，手机端不需要这一步 */
+  .paper-doc-row, .paper-doc-section-row, .note-row,
+  .weread-me .me-list > button, .weread-me .me-duo > button { transition: background .14s ease; }
+  .paper-doc-row:hover, .paper-doc-section-row:hover, .note-row:hover,
+  .weread-me .me-list > button:hover, .weread-me .me-duo > button:hover { background: var(--wr-surface); }
+
+  /* 6. 滚动条收细，别抢视线 */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent; border-radius: 999px;
+    background-clip: content-box; background-color: var(--c-d2d2d4);
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--c-b8b8bb); }
+
+  /* 7. 键盘操作在桌面更常见：焦点圈用主色 */
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--wr-accent); outline-offset: 2px; }
+  ::selection { background: var(--c-dbe8fb); color: var(--c-10161f); }
+
+  /* 8. 做题页：桌面一行字更长，卡片放宽、行距拉松，底部题号条跟卡片同宽 */
+  .paper-practice { width: 100%; max-width: 860px; margin: 0 auto; padding-bottom: 30px; gap: 14px; min-height: calc(100dvh - 128px); }
+  .paper-practice-card { padding: 24px 26px; gap: 16px; border-radius: 18px; }
+  .paper-practice-stem { line-height: 1.75; }
+  .paper-option { min-height: 46px; }
+  .paper-nav {
+    position: sticky; left: auto; right: auto; bottom: 10px;
+    width: 100%; max-width: 860px; margin: auto auto 0;
+    border: 1px solid var(--wr-line); border-radius: 14px;
+    box-shadow: none; padding: 8px 14px;
+  }
+  .paper-nav-btn, .paper-nav-index { height: 40px; }
+  .paper-backmode { height: 32px; }
+}

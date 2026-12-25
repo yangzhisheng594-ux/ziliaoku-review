@@ -1,0 +1,55 @@
+[package]
+name = "ziliaoku"
+version = "4.4.17"
+description = "资料哭（ZILIAOKU）— 大学生个人学习工作台：录课、实时转写、资料库、雨课堂、真题"
+authors = ["yangzhisheng594-ux <yangzhisheng594@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/yangzhisheng594-ux/ziliaoku"
+homepage = "https://github.com/yangzhisheng594-ux/ziliaoku#readme"
+edition = "2024"
+rust-version = "1.90"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7.4", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.12.5", features = [] }
+tauri-plugin-log = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+tauri-plugin-shell = "2"
+
+# 安卓 release 体积优化：功能不变，只让编译器做更激进的去重/裁剪/去符号。
+# LTO 与 opt-level=z 需要全量重编一次，之后增量构建照常。
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+incremental = false
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

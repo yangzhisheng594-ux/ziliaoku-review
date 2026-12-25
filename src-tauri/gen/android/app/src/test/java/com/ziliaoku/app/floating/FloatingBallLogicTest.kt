@@ -1,0 +1,148 @@
+package com.ziliaoku.app.floating
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FloatingBallLogicTest {
+  private val cards = mapOf(
+    "courses" to FloatingBallLogic.CardDigest("今日课表 · 2 节段", listOf("1-2节 · 水产动物生理学 @三教A101", "3-4节 · 大学英语 @二教B203")),
+    "next_course" to FloatingBallLogic.CardDigest("下一节：大学英语", listOf("3-4节 @二教B203", "15:45 下课 · 后续还剩 0 节")),
+    "deadline" to FloatingBallLogic.CardDigest("截止雷达 · 2 项", listOf("剩2天 · 水产动物生理学实验报告", "逾期1天 · 英语听力作业")),
+    "exam_countdown" to FloatingBallLogic.CardDigest("距考试：水产动物生理学", listOf("日期 2027-01-08 09:00", "还剩 15 天")),
+    "todo" to FloatingBallLogic.CardDigest("待办清单 · 未完成 2", listOf("[今天] 交实验报告", "复习第三章")),
+    "review" to FloatingBallLogic.CardDigest("今日复习 · 到期 5 题", listOf("有 5 道错题/复习卡到期待巩固")),
+    "recent_notes" to FloatingBallLogic.CardDigest("最近笔记（仅标题）", listOf("生理学第三章笔记")),
+  )
+
+  @Test fun normalizeStyleDefaultsToMika() {
+    assertEquals("mika", FloatingBallLogic.normalizeStyle(null))
+    assertEquals("mika", FloatingBallLogic.normalizeStyle("unknown"))
+    assertEquals("pocket", FloatingBallLogic.normalizeStyle("pocket"))
+    assertEquals("mika", FloatingBallLogic.normalizeStyle("mika"))
+  }
+
+  @Test fun actionQueriesNeverAnsweredLocally() {
+    assertTrue(FloatingBallLogic.isActionQuery("加待办：周五交实验报告"))
+    assertTrue(FloatingBallLogic.isActionQuery("记一笔 餐饮 12.5"))
+    assertTrue(FloatingBallLogic.isActionQuery("记住：我晚上效率高"))
+    assertTrue(FloatingBallLogic.isActionQuery("帮我发帖到云端"))
+    assertFalse(FloatingBallLogic.isActionQuery("今天有什么课？"))
+    assertNull(FloatingBallLogic.localAnswer("加待办：周五交实验报告", cards))
+  }
+
+  @Test fun localAnswerRoutesReadOnlyQuestions() {
+    assertEquals("今日课表 · 2 节段\n· 1-2节 · 水产动物生理学 @三教A101\n· 3-4节 · 大学英语 @二教B203", FloatingBallLogic.localAnswer("今天有什么课？", cards))
+    assertTrue(FloatingBallLogic.localAnswer("下一节课是什么", cards)!!.contains("下一节：大学英语"))
+    assertTrue(FloatingBallLogic.localAnswer("截止雷达", cards)!!.contains("剩2天"))
+    assertTrue(FloatingBallLogic.localAnswer("考试倒计时", cards)!!.contains("还剩 15 天"))
+    assertTrue(FloatingBallLogic.localAnswer("我有哪些没做完的待办？", cards)!!.contains("交实验报告"))
+    assertTrue(FloatingBallLogic.localAnswer("今天复习到期多少", cards)!!.contains("5 道"))
+    assertTrue(FloatingBallLogic.localAnswer("最近笔记", cards)!!.contains("生理学第三章笔记"))
+  }
+
+  @Test fun localAnswerReturnsNullWhenUnknownOrMissingCard() {
+    assertNull(FloatingBallLogic.localAnswer("帮我写一首诗", cards))
+    assertEquals("本机还没同步课表，回资料哭打开一次再问我。", FloatingBallLogic.localAnswer("今天有什么课", emptyMap()))
+    assertNull(FloatingBallLogic.localAnswer("   ", cards))
+  }
+
+  @Test fun sanitizeReplyStripsLeadingFillerAndKeepsContent() {
+    assertEquals("今天没课。", FloatingBallLogic.sanitizeReply("我靠，今天没课。"))
+    assertEquals("在。", FloatingBallLogic.sanitizeReply("  卧槽！在。 "))
+    assertEquals("再说一次？", FloatingBallLogic.sanitizeReply("我靠"))
+  }
+
+  @Test fun systemPromptEmbedsDigestAndGuardRail() {
+    val digest = FloatingBallLogic.cardDigest(cards)
+    assertTrue(digest.contains("[courses] 今日课表"))
+    assertTrue(digest.contains("[deadline] 截止雷达"))
+    val prompt = FloatingBallLogic.buildSystemPrompt(digest)
+    assertTrue(prompt.contains("今日课表"))
+    assertTrue(prompt.contains("不要假装已执行"))
+    assertTrue(prompt.contains("80 字"))
+    assertTrue(prompt.contains("不寒暄"))
+    assertTrue(FloatingBallLogic.buildSystemPrompt("").contains("暂无快照"))
+    // 4.1.7 人格层：没传/空串时不追加；传了就原样接在短答提示词后面
+    assertFalse(FloatingBallLogic.buildSystemPrompt("").contains("<persona"))
+    val withPersona = FloatingBallLogic.buildSystemPrompt("", "<persona name=\"我的风格\">- 干练：先说结果</persona>")
+    assertTrue(withPersona.endsWith("<persona name=\"我的风格\">- 干练：先说结果</persona>"))
+    assertTrue(withPersona.contains("80 字"))
+  }
+
+  @Test fun chatCompletionsUrlMatchesWebRule() {
+    assertEquals("", FloatingBallLogic.chatCompletionsUrl("  "))
+    assertEquals("http://127.0.0.1:7777/v1/chat/completions", FloatingBallLogic.chatCompletionsUrl("http://127.0.0.1:7777/v1"))
+    assertEquals("http://127.0.0.1:7777/v1/chat/completions", FloatingBallLogic.chatCompletionsUrl("http://127.0.0.1:7777/v1/"))
+    assertEquals("https://api.deepseek.com/v1/chat/completions", FloatingBallLogic.chatCompletionsUrl("https://api.deepseek.com"))
+    assertEquals("http://192.168.1.101:7777/v1/chat/completions", FloatingBallLogic.chatCompletionsUrl("http://192.168.1.101:7777/v1/chat/completions"))
+  }
+
+  @Test fun screenSnapshotTextDedupesTruncatesAndSkipsOwnApp() {
+    val snap = FloatingBallLogic.screenSnapshotText("com.tencent.mm", "微信", listOf("  张三  ", "张三", "", "今晚一起吃饭吗？"))
+    assertTrue(snap.startsWith("App：微信 · com.tencent.mm"))
+    assertEquals(1, Regex("张三").findAll(snap).count())
+    assertTrue(snap.contains("今晚一起吃饭吗？"))
+    assertEquals("", FloatingBallLogic.screenSnapshotText("com.ziliaoku.app", "资料哭", listOf("个人信息")))
+    assertEquals("", FloatingBallLogic.screenSnapshotText("com.x", "X", listOf("  ", "")))
+    assertTrue(FloatingBallLogic.screenSnapshotText("com.x", "X", listOf("a".repeat(200)), maxChars = 30).length <= 31)
+  }
+
+  @Test fun gatewayCandidatesKeepPathAndFallBackToTunnel() {
+    val lan = "http://192.168.1.101:7777/v1/chat/completions"
+    val list = FloatingBallLogic.gatewayCandidates(lan)
+    assertEquals(lan, list.first())
+    assertTrue(list.contains("https://aijiayouzhan.com/v1/chat/completions"))
+    assertEquals(listOf("https://api.deepseek.com/v1/chat/completions"), FloatingBallLogic.gatewayCandidates("https://api.deepseek.com/v1/chat/completions"))
+  }
+
+  @Test fun gatewayFailuresAreNamedAndExplained() {
+    val lan = "http://192.168.1.101:7777/v1/chat/completions"
+    val tunnel = "https://aijiayouzhan.com/v1/chat/completions"
+    assertEquals("局域网", FloatingBallLogic.gatewayLabel(lan))
+    assertEquals("公网隧道", FloatingBallLogic.gatewayLabel(tunnel))
+    assertEquals("本机", FloatingBallLogic.gatewayLabel("http://127.0.0.1:7777/v1/chat/completions"))
+    assertEquals("接口", FloatingBallLogic.gatewayLabel("https://api.deepseek.com/v1/chat/completions"))
+    assertTrue(FloatingBallLogic.isLocalGatewayUrl(lan))
+    assertFalse(FloatingBallLogic.isLocalGatewayUrl("https://api.deepseek.com/v1/chat/completions"))
+    // 只有公网隧道给 15 秒连接超时，局域网/本机 1.5 秒，离开 Wi-Fi 时尽快换到公网
+    assertEquals(15_000, FloatingBallLogic.connectTimeoutMs(tunnel))
+    assertEquals(1_500, FloatingBallLogic.connectTimeoutMs(lan))
+    // HTTP 层失败（sendRequest 返回 ERR:…）也要当这一路失败，继续换下一个入口
+    assertTrue(FloatingBallLogic.isEntryFailure("ERR:模型接口地址不对（HTTP 404）"))
+    assertFalse(FloatingBallLogic.isEntryFailure("{\"choices\":[]}"))
+    assertEquals("超时", FloatingBallLogic.errorBrief(java.net.SocketTimeoutException("read timed out")))
+    assertEquals("连不上", FloatingBallLogic.errorBrief(java.net.ConnectException("refused")))
+    assertEquals("网络错误", FloatingBallLogic.errorBrief(java.io.IOException("boom")))
+    val msg = FloatingBallLogic.allFailedMessage(listOf("局域网" to "超时", "公网隧道" to "超时"))
+    assertEquals("没连上，稍后再试。（局域网超时；公网隧道超时）", msg)
+    assertEquals("没连上，稍后再试。", FloatingBallLogic.allFailedMessage(emptyList()))
+    // 界面失败提示不能当对话历史喂给模型（模型会照着复读）
+    assertTrue(FloatingBallLogic.isFailedReplyText(msg))
+    assertTrue(FloatingBallLogic.isFailedReplyText("这一轮没能完成：没连上，稍后再试。"))
+    assertTrue(FloatingBallLogic.isFailedReplyText("已停止。"))
+    assertFalse(FloatingBallLogic.isFailedReplyText("能听到，你直接说就行。"))
+  }
+
+  @Test fun turnIdAndSseParsingForStreamingAndRecovery() {
+    val id = FloatingBallLogic.newTurnId(1798195712755L)
+    assertTrue(id.matches(Regex("^[A-Za-z0-9_-]{6,64}$")))
+    assertTrue(FloatingBallLogic.newTurnId() != FloatingBallLogic.newTurnId())
+    // SSE 行过滤：注释行、空行、[DONE] 都不要，只认 data:
+    assertNull(FloatingBallLogic.ssePayload(": keep-alive"))
+    assertNull(FloatingBallLogic.ssePayload(""))
+    assertNull(FloatingBallLogic.ssePayload("data: [DONE]"))
+    assertEquals("{\"choices\":[]}", FloatingBallLogic.ssePayload("data: {\"choices\":[]}"))
+    // 正文增量：普通、空串（role 首包）、转义换行、引号、unicode、null content
+    assertEquals("几片", FloatingBallLogic.sseContentDelta("{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"几片\"},\"finish_reason\":null}]}"))
+    assertEquals("", FloatingBallLogic.sseContentDelta("{\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}"))
+    assertEquals("第一行\n第二行 \"引号\"", FloatingBallLogic.sseContentDelta("{\"choices\":[{\"delta\":{\"content\":\"第一行\\n第二行 \\\"引号\\\"\"}}]}"))
+    assertEquals("好", FloatingBallLogic.sseContentDelta("{\"choices\":[{\"delta\":{\"content\":\"\\u597d\"}}]}"))
+    assertEquals("", FloatingBallLogic.sseContentDelta("{\"choices\":[{\"delta\":{\"content\":null}}]}"))
+    // reasoning_content 不能误当成正文
+    assertEquals("正文", FloatingBallLogic.sseContentDelta("{\"choices\":[{\"delta\":{\"reasoning_content\":\"想想\",\"content\":\"正文\"}}]}"))
+    assertEquals("", FloatingBallLogic.sseContentDelta("{\"choices\":[{\"delta\":{\"reasoning_content\":\"想想\"}}]}"))
+  }
+}

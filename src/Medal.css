@@ -1,0 +1,111 @@
+/* 我的勋章：照微信读书的深色单页，只留排版和层级。
+   刻意不用大渐变、发光、玻璃拟态——那些一眼就是 AI 味。 */
+.medal-page {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-300);
+  overflow-y: auto;
+  padding: calc(var(--safe-top, 30px) + 4px) 20px calc(32px + var(--safe-bottom, 0px));
+  background: var(--c-1b1a20);
+  color: var(--c-ece7dc);
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 顶栏：裸图标，不做圆形底盘（微信读书也是这样） */
+.medal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+
+.medal-head-actions { display: flex; gap: 2px; }
+
+.medal-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--c-efece4);
+}
+.medal-icon:active { background: var(--c-rgba-255-255-255-08); }
+
+.medal-title { text-align: center; padding: 10px 0 22px; }
+.medal-title h1 {
+  margin: 0;
+  font-size: var(--wr-fs-25);
+  font-weight: 600;
+  color: var(--c-e9c98d);
+}
+.medal-title h1 b { font-size: var(--wr-fs-38); font-weight: 600; margin-left: 3px; vertical-align: -3px; }
+.medal-title p { margin: 7px 0 0; font-size: calc(12.5px * var(--fs-m, 1)); color: var(--c-8d8578); }
+
+.medal-got { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 2px 0 28px; }
+.medal-got small { font-size: calc(13px * var(--fs-m, 1)); color: var(--c-cfc7b6); }
+
+/* 占位勋章：平涂金圆 + 一圈内描边，不做高光和投影 */
+.medal-coin {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  color: var(--c-7b7566);
+  background: var(--c-2a2930);
+  box-shadow: inset 0 0 0 1px var(--c-rgba-255-255-255-08);
+}
+.medal-coin b { position: absolute; bottom: 16px; font-size: calc(10px * var(--fs-s, 1)); font-weight: 500; }
+.medal-coin-got {
+  color: var(--c-4a3a12);
+  background: var(--c-efdda9);
+  box-shadow: inset 0 0 0 4px var(--c-1b1a20), inset 0 0 0 5px var(--c-rgba-239-221-169-6);
+}
+
+.medal-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--c-rgba-255-255-255-06);
+}
+.medal-card b { font-size: calc(14px * var(--fs-m, 1)); font-weight: 600; color: var(--c-efe9dd); }
+.medal-card p { margin: 6px 0 0; font-size: calc(12px * var(--fs-s, 1)); color: var(--c-9e968a); }
+.medal-card button {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  font-size: calc(12.5px * var(--fs-m, 1));
+  font-weight: 600;
+  color: var(--c-40330f);
+  background: var(--c-efdda9);
+}
+
+.medal-divider {
+  margin: 30px 0 18px;
+  text-align: center;
+  font-size: calc(13.5px * var(--fs-m, 1));
+  color: var(--c-d7cfbe);
+}
+
+.medal-group {
+  padding: 16px 16px 20px;
+  border-radius: 14px;
+  background: var(--c-rgba-255-255-255-05);
+}
+.medal-group-title { margin: 0 0 4px; font-size: calc(13px * var(--fs-m, 1)); color: var(--c-b6ae9f); }
+.medal-locked-row { display: flex; gap: 34px; margin-top: 14px; }
+.medal-locked { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.medal-locked small { font-size: calc(11.5px * var(--fs-s, 1)); color: var(--c-8b8477); }
+
+.medal-foot { margin: 24px 0 0; text-align: center; font-size: calc(11.5px * var(--fs-s, 1)); color: var(--c-77706a); }

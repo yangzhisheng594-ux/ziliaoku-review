@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>华中农业大学 · 全校 3D 建筑（423 栋）</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #9db6cf; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+    #stage { position: fixed; inset: 0; }
+    #title { position: fixed; left: 18px; top: 16px; padding: 8px 14px; border-radius: 10px; background: rgba(16, 24, 36, 0.62); color: #fff; backdrop-filter: blur(8px); line-height: 1.35; pointer-events: none; }
+    #title b { font-size: 16px; display: block; letter-spacing: 0.5px; }
+    #title span { font-size: 12px; opacity: 0.82; }
+    #hud { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px; background: rgba(16, 24, 36, 0.68); color: #fff; backdrop-filter: blur(10px); font-size: 13px; user-select: none; }
+    #hud button { border: 0; border-radius: 999px; padding: 6px 14px; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 13px; cursor: pointer; }
+    #hud button.primary { background: #2f7fd6; }
+    #hud label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    #err { position: fixed; left: 18px; bottom: 70px; color: #7a1010; font: 12px/1.4 monospace; white-space: pre-wrap; max-width: 70vw; }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="title"><b>华中农业大学 · 全校 3D 建筑</b><span id="sub">加载中…</span></div>
+  <div id="hud">
+    <button id="vAll" class="primary">全校</button>
+    <button id="vTeach">教学楼群</button>
+    <button id="vLib">图书馆精模</button>
+    <label><input id="spin" type="checkbox" />自动旋转</label>
+  </div>
+  <div id="err"></div>
+
+  <script type="module">
+    import * as THREE from 'three'
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+
+    // 全校样板（不参与 npm run build）：vite dev 打开 /tools/campus.html
+    // campus.glb  = scripts/blender/build_campus.py 生成（422 栋程序化分档精模，4×3 瓦片合并）
+    // library.glb = scripts/blender/build_library.py 生成（图书馆 hand-made 精模），按其在校区里的真实坐标摆回去
+    const qs = new URLSearchParams(location.search)
+    const CAMPUS_URL = qs.get('campus') || '/output/campus-sample/campus.glb'
+    const LIB_URL = qs.get('lib') || '/output/campus-sample/library.glb'
+    // 校区米制系（Blender x东 y北 z上）→ three (x, z, -y)：图书馆 bbox 中心 (189.68, -11.45) → three (189.68, 0, 11.45)
+    const LIB_POS = [189.68, 0, 11.45]
+    const errEl = document.getElementById('err')
+
+    const stage = document.getElementById('stage')
+    const renderer = new THREE.WebGLRenderer({ antialias: true })
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    renderer.setSize(innerWidth, innerHeight)
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 0.92
+    stage.appendChild(renderer.domElement)
+
+    const scene = new THREE.Scene()
+    scene.background = new THREE.Color(0x9db6cf)
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    scene.environmentIntensity = 0.16
+
+    const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 2, 30000)
+    camera.position.set(-380, 1050, 1760)
+
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.target.set(-40, 0, 40)
+    controls.enableDamping = true
+    controls.dampingFactor = 0.08
+    controls.minDistance = 40
+    controls.maxDistance = 6500
+    controls.maxPolarAngle = Math.PI * 0.495
+    controls.autoRotateSpeed = 0.5
+
+    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x5d6a55, 0.5)
+    scene.add(hemi)
+    const sun = new THREE.DirectionalLight(0xfff2dd, 2.5)
+    sun.position.set(-700, 1500, 900)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(4096, 4096)
+    sun.shadow.camera.left = -1800
+    sun.shadow.camera.right = 1800
+    sun.shadow.camera.top = 1800
+    sun.shadow.camera.bottom = -1800
+    sun.shadow.camera.near = 20
+    sun.shadow.camera.far = 4200
+    sun.shadow.bias = -0.0006
+    scene.add(sun)
+    const rim = new THREE.DirectionalLight(0xbcd6ff, 0.3)
+    rim.position.set(900, 800, -1200)
+    scene.add(rim)
+
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(4200, 72),
+      new THREE.MeshStandardMaterial({ color: 0x8a9a7c, roughness: 1 }),
+    )
+    ground.rotation.x = -Math.PI / 2
+    ground.position.y = -0.2
+    ground.receiveShadow = true
+    scene.add(ground)
+
+    const views = {
+      all: { p: [-380, 1050, 1760], t: [-40, 0, 40] },
+      teach: { p: [690, 190, 520], t: [500, 14, 40] },
+      lib: { p: [380, 120, 200], t: [190, 16, 10] },
+    }
+    function setView(name) {
+      const v = views[name]
+      if (!v) return
+      camera.position.set(...v.p); controls.target.set(...v.t); controls.update()
+    }
+    document.getElementById('vAll').addEventListener('click', () => setView('all'))
+    document.getElementById('vTeach').addEventListener('click', () => setView('teach'))
+    document.getElementById('vLib').addEventListener('click', () => setView('lib'))
+    document.getElementById('spin').addEventListener('change', e => { controls.autoRotate = e.target.checked })
+
+    const loader = new GLTFLoader()
+    const stats = { campusMeshes: 0, campusTris: 0, campusTiles: [], campusCats: [], libMeshes: 0 }
+    let left = 2
+    function oneDone() {
+      left -= 1
+      if (left > 0) return
+      document.getElementById('sub').textContent = `422 栋程序化分档模型 + 图书馆手作精模　·　${stats.campusMeshes} 个合并网格　·　${(stats.campusTris / 1e4).toFixed(0)} 万三角面　·　拖动旋转 / 滚轮缩放`
+      window.__zlkCampus = {
+        stats,
+        setView,
+        camera: (x, y, z, tx, ty, tz) => { camera.position.set(x, y, z); controls.target.set(tx, ty, tz); controls.update() },
+        // 无头截图（软件渲染）时关掉阴影省时间；真机有 GPU 不需要关
+        noShadow: () => { sun.castShadow = false; renderer.shadowMap.enabled = false; scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false } }) },
+      }
+      window.__ready = true
+    }
+    loader.load(CAMPUS_URL, (gltf) => {
+      const model = gltf.scene
+      model.traverse((o) => {
+        if (!o.isMesh) return
+        o.castShadow = true
+        o.receiveShadow = true
+        const ud = o.userData || {}
+        if (ud.cat === 'glass' && o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 3.2
+        stats.campusMeshes += 1
+        stats.campusTris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3
+        if (ud.tile != null && !stats.campusTiles.includes(ud.tile)) stats.campusTiles.push(ud.tile)
+        if (ud.cat && !stats.campusCats.includes(ud.cat)) stats.campusCats.push(ud.cat)
+      })
+      scene.add(model)
+      console.log('[campus] meshes', stats.campusMeshes, 'tris', Math.round(stats.campusTris), 'tiles', stats.campusTiles.length, 'cats', stats.campusCats.join(','))
+      oneDone()
+    }, undefined, (e) => { errEl.textContent = 'campus.glb 加载失败: ' + (e && e.message ? e.message : e); left -= 1 })
+
+    loader.load(LIB_URL, (gltf) => {
+      const lib = gltf.scene
+      lib.position.set(...LIB_POS)
+      lib.traverse((o) => {
+        if (!o.isMesh) return
+        o.castShadow = true
+        o.receiveShadow = true
+        const ud = o.userData || {}
+        if (ud.cat === 'glass' && o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 3.2
+        stats.libMeshes += 1
+      })
+      scene.add(lib)
+      oneDone()
+    }, undefined, (e) => { errEl.textContent = 'library.glb 加载失败: ' + (e && e.message ? e.message : e); left -= 1 })
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight
+      camera.updateProjectionMatrix()
+      renderer.setSize(innerWidth, innerHeight)
+    })
+
+    renderer.setAnimationLoop(() => {
+      controls.update()
+      renderer.render(scene, camera)
+    })
+  </script>
+</body>
+</html>

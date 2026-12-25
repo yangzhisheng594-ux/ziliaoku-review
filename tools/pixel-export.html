@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>pixel export</title>
+</head>
+<body>
+  <pre id="status">drawing…</pre>
+  <script type="module">
+    // 离线导出用（不参与 npm run build）：vite dev 打开本页 → buildPixelSource() 画 3000×2064 画稿 → CDP 取 webp。
+    // 用法见 scripts/geo/export-pixel-pack.mjs
+    import { buildPixelSource } from '/src/lib/pixelArtSource.ts'
+    const status = document.getElementById('status')
+    try {
+      const t0 = performance.now()
+      const canvas = buildPixelSource()
+      window.__pixelCanvas = canvas
+      window.__pixelMs = Math.round(performance.now() - t0)
+      window.__pixelReady = true
+      status.textContent = `ready ${canvas.width}x${canvas.height} ${window.__pixelMs}ms`
+      document.title = 'ready'
+    } catch (error) {
+      window.__pixelError = String((error && error.stack) || error)
+      status.textContent = window.__pixelError
+    }
+  </script>
+</body>
+</html>

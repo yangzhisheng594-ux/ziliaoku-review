@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 4.2 手机操控 P0：系统无障碍设置页里给用户看的说明 -->
+    <string name="zlk_accessibility_desc">让资料哭 Agent 读取当前屏幕上的文字，并模拟点按、滑动、返回，帮你跨 App 完成任务。只在 Agent 执行任务时按需读取，不记录键盘输入；可随时在这里关闭。</string>
+</resources>

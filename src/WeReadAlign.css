@@ -1,0 +1,364 @@
+/* ============================================================
+   WeReadAlign.css — 微信读书风格对齐（2026-11-05）
+   原则：白底 + 极浅灰分区、黑色粗标题、hairline 分隔线、
+   留白足、不用渐变/投影/大面积色块，唯一强调色克制蓝。
+   ============================================================ */
+
+:root {
+  --wr-accent: var(--c-2e7be9);      /* 微信读书蓝，全局唯一强调色 */
+  --wr-text: var(--c-26292f);        /* 主文字 */
+  --wr-text-2: var(--c-74787d);      /* 次要文字 */
+  --wr-text-3: var(--c-9aa0a6);      /* 三级文字 */
+  --wr-line: var(--c-f0f1f2);        /* hairline 分隔线 */
+  --wr-card: var(--c-ffffff);        /* 卡片 */
+  --wr-bg: var(--c-f7f7f8);          /* 页面背景 */
+}
+
+/* ---------- 底部导航：激活态统一为蓝 ---------- */
+.mobile-tabbar button.active { color: var(--wr-accent); }
+.mobile-tabbar button.active .nav-planet .nav-detail { stroke: var(--wr-accent); fill: none; }
+.mobile-tabbar button { color: var(--wr-text-2); }
+
+.mobile-only { display: none !important; }
+
+/* ---------- 「我」页：微信读书布局 ---------- */
+.weread-me { padding-bottom: 8px; }
+.weread-me header.me-header { display: flex; align-items: center; gap: 16px; padding: 14px 2px 26px; }
+.weread-me header.me-header img { width: 64px; height: 64px; object-fit: contain; border-radius: 50%; }
+.weread-me .me-name-row { display: flex; align-items: center; gap: 10px; }
+.weread-me .me-name-row h1 { font-size: var(--wr-fs-24); font-weight: 700; margin: 0; color: var(--wr-text); }
+.weread-me .me-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border: 1px solid var(--wr-line); border-radius: 999px; font-size: calc(12px * var(--fs-s, 1)); color: var(--wr-text-2); background: var(--wr-card); }
+.weread-me .me-group { background: var(--wr-card); border-radius: 20px; margin-bottom: 14px; overflow: hidden; }
+.weread-me .me-duo { display: grid; grid-template-columns: 1fr 1fr; }
+.weread-me .me-duo > button { border: 0; background: transparent; display: flex; align-items: center; gap: 12px; padding: 21px 18px; text-align: left; min-width: 0; }
+.weread-me .me-duo > button + button { border-left: 1px solid var(--wr-line); }
+.weread-me .me-duo b, .weread-me .me-list b { font-size: calc(16px * var(--fs-l, 1)); font-weight: 600; color: var(--wr-text); white-space: nowrap; }
+.weread-me .me-duo small { display: block; font-size: calc(12px * var(--fs-s, 1)); color: var(--wr-text-3); margin-top: 3px; }
+.weread-me .me-duo .me-duo-text { min-width: 0; }
+.weread-me .me-list > button { width: 100%; border: 0; background: transparent; display: flex; align-items: center; gap: 14px; padding: 19px 18px; text-align: left; min-width: 0; }
+.weread-me .me-list > button + button { border-top: 1px solid var(--wr-line); }
+.weread-me .me-list .me-list-text { flex: 1; min-width: 0; }
+.weread-me .me-list small { display: block; font-size: calc(12px * var(--fs-s, 1)); color: var(--wr-text-3); margin-top: 3px; }
+.weread-me .me-list > button > svg { color: var(--c-c2c6cb); flex: 0 0 auto; }
+.weread-me .personal-symbol { width: 34px; height: 34px; border-radius: 50%; color: var(--c-fff); display: grid; place-items: center; flex: 0 0 34px; }
+.weread-me .personal-symbol svg { width: 18px; height: 18px; stroke-width: 2.2; }
+.weread-me .personal-symbol.orange { background: var(--c-f5a623); }
+.weread-me .personal-symbol.green { background: var(--c-43cda8); }
+.weread-me .personal-symbol.coral { background: var(--c-f38789); }
+.weread-me .personal-symbol.pink { background: var(--c-f27983); }
+.weread-me .personal-symbol.teal { background: var(--c-2fc6c6); }
+.weread-me .personal-symbol.blue { background: var(--c-5a9cf8); }
+/* 设置里的开关：胶囊 + 圆点，不引第三方组件 */
+.weread-me .me-switch { position: relative; flex: 0 0 auto; width: 38px; height: 22px; border-radius: 999px; background: var(--c-dcdfe3); transition: background .18s ease; }
+.weread-me .me-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--c-fff); transition: transform .18s ease; }
+.weread-me .me-switch.on { background: var(--c-2fc6c6); }
+.weread-me .me-switch.on::after { transform: translateX(16px); }
+.weread-me .me-review { padding: 19px 18px; }
+.weread-me .me-review-head { display: flex; justify-content: space-between; align-items: center; font-size: calc(16px * var(--fs-l, 1)); font-weight: 600; color: var(--wr-text); }
+.weread-me .me-review-head small { font-size: calc(13px * var(--fs-m, 1)); font-weight: 500; color: var(--wr-accent); }
+.weread-me .me-review-track { height: 5px; border-radius: 12px; background: var(--c-eceef0); margin: 13px 0 9px; overflow: hidden; }
+.weread-me .me-review-track i { display: block; height: 100%; background: var(--wr-accent); border-radius: 12px; }
+.weread-me .me-review-note { font-size: calc(12px * var(--fs-s, 1)); color: var(--wr-text-3); }
+.weread-me .personal-version { text-align: center; color: var(--c-b3b7bc); font-size: calc(12px * var(--fs-s, 1)); padding: 26px 0 10px; }
+
+/* ---------- 别哭（社区）信息流 ---------- */
+.community-heading h1 { font-weight: 700; }
+.community-post { border-radius: 20px; }
+.community-post .community-author { gap: 11px; }
+.community-post .community-author b { font-size: calc(15px * var(--fs-m, 1)); font-weight: 600; color: var(--wr-text); }
+.community-post .community-author time { font-size: calc(12px * var(--fs-s, 1)); color: var(--wr-text-3); }
+
+/* ---------- 桌面端保持不变的部分 ---------- */
+@media (min-width: 761px) {
+  .weread-me { max-width: 720px; }
+}
+
+/* ============================================================
+   移动端（≤760px）
+   ============================================================ */
+@media (max-width: 760px) {
+  .mobile-only { display: block !important; }
+  .mobile-only.book-sort-tabs { display: flex !important; }
+  .mobile-only.home-shortcuts { display: flex !important; }
+  .mobile-only.me-duo { display: grid !important; }
+
+  /* ---- 资料（首页）：搜索 + 入口 chips + 封面网格 ---- */
+  .page-home .topbar { display: none; }
+  .page-home .shelf-home-heading { display: none; }   /* 截图无大标题，保留网格入口 + */
+  .page-home .book-sort-tabs { display: none; }        /* 排序入口移到「库」页 */
+  .page-home .mobile-home-search { margin: 2px 0 22px; }
+
+  .page-home .home-shortcuts { display: flex; gap: 12px; margin: 0 0 22px; }
+  .page-home .home-shortcuts button { flex: 1; min-width: 0; height: 46px; border-radius: 20px; background: var(--wr-card); font-size: calc(15px * var(--fs-m, 1)); font-weight: 500; color: var(--wr-text); justify-content: space-between; padding: 0 13px 0 15px; gap: 2px; }
+  .page-home .home-shortcuts button svg { color: var(--c-c2c6cb); width: 17px; height: 17px; flex: 0 0 auto; }
+
+  /* ---- 库（书架）：搜索 + 书架标题 + 排序 tabs + 网格 ---- */
+  .page-documents .topbar { display: none; }
+  .page-documents .page-heading, .page-documents .collection-toolbar { display: none; }
+  .page-documents .page-content { padding-top: calc(var(--safe-top, 40px) + 6px); }
+  .mobile-shelf-head .mobile-home-search { margin: 2px 0 20px; }
+  .mobile-shelf-title { font-size: var(--wr-fs-28); line-height: 1.2; font-weight: 650; color: var(--c-24262a); margin: 0 0 4px; }
+  .page-documents .book-sort-tabs { justify-content: flex-start; gap: 30px; border-bottom: 1px solid var(--wr-line); padding: 0 0 14px; margin-bottom: 20px; }
+  .page-documents .book-sort-tabs button { font-size: calc(15px * var(--fs-m, 1)); padding: 0 2px; }
+  .page-documents .book-sort-tabs button.active { color: var(--wr-accent); font-weight: 600; }
+
+  /* ---- 排序 tabs 统一微信读书蓝 ---- */
+  .book-sort-tabs button.active { color: var(--wr-accent); }
+  .home-shelf-tabs button.active { color: var(--wr-accent); background: var(--c-e8f0fd); }
+
+  /* ---- 别哭信息流：白卡片 + 均分布底栏 ---- */
+  .community-post { padding: 20px 16px 12px; }
+  .community-post > p { font-size: calc(16px * var(--fs-l, 1)); line-height: 1.85; color: var(--wr-text); }
+  .community-post footer { display: flex; justify-content: space-around; gap: 0; padding: 12px 0 4px; }
+  .community-post footer button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: calc(14px * var(--fs-m, 1)); }
+  .community-post footer button svg { width: 21px; height: 21px; }
+  .community-account { display: none; }   /* 截图信息流里没有账号条 */
+
+  /* ---- 我：卡片留白微调 ---- */
+  .weread-me header.me-header { padding: 8px 2px 24px; }
+  .weread-me .me-group { margin-bottom: 13px; }
+
+  /* ---- 底部导航 / 强调色统一蓝 ---- */
+  .book-sort-tabs button.active, .home-shelf-tabs button.active { color: var(--wr-accent); }
+  .document-info .reading-progress i { background: var(--wr-accent); }
+}
+
+/* 雨课堂仅桌面端可用：移动端隐藏所有入口 */
+@media (max-width: 760px) {
+  .desktop-only { display: none !important; }
+}
+
+/* ---- 删除入口 / 回收站 / 导入进度（0.3.0）---- */
+.document-tile-wrap { position: relative; min-width: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.document-tile-wrap .document-tile { width: 100%; }
+.document-tile-wrap .document-tile * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.document-tile-wrap img { -webkit-user-drag: none; user-drag: none; pointer-events: none; }
+.document-star { position: absolute; top: 4px; left: 6px; right: auto; z-index: var(--z-3); width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--c-c2c7cc); opacity: 0; transition: opacity .16s ease, color .16s ease; }
+.document-tile-wrap:hover .document-star, .document-star:focus-visible { opacity: 1; }
+.document-star:hover { color: var(--c-e8a33d); }
+.document-star.is-starred { opacity: 1; color: var(--c-e8a33d); }
+.document-star::before { content: ""; position: absolute; inset: -9px; border-radius: 50%; }
+@media (hover: none) { .document-star { opacity: .92; width: 28px; height: 28px; } .document-star.is-starred { opacity: 1; } }
+.mode-list .document-star { top: 50%; transform: translateY(-50%); right: 0; left: auto; }
+
+/* ---- 触控反馈（1.0.5）：去掉 WebView 默认蓝色高亮方块，改按压缩放 ---- */
+* { -webkit-tap-highlight-color: transparent; }
+button, .document-tile, .book-add-tile, .reference-add-book { -webkit-tap-highlight-color: transparent; }
+.document-tile { transition: transform .16s cubic-bezier(.2,.8,.2,1); }
+.document-tile:active { transform: scale(.96); }
+.book-add-tile:active, .reference-add-book:active { transform: scale(.97); }
+@media (hover: none) {
+  .mobile-tabbar button:active { opacity: .6; }
+  .book-sort-tabs button:active, .reference-category-tabs button:active { opacity: .6; }
+}
+
+.button-danger { background: var(--c-fff); border-color: var(--c-f0cccc); color: var(--c-c93939); }
+.button-danger:hover { background: var(--c-fdf2f2); border-color: var(--c-e8b4b4); }
+.confirm-modal { max-width: 380px; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.confirm-actions .button { height: 36px; padding: 0 14px; font-size: calc(13px * var(--fs-m, 1)); }
+.import-progress-toast { position: fixed; z-index: var(--z-40); left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 10px 15px; border-radius: 14px; background: var(--c-rgba-24-26-29-92); color: var(--c-fff); font-size: calc(12px * var(--fs-s, 1)); max-width: min(86vw, 420px); }
+.import-progress-toast span { display: grid; gap: 2px; min-width: 0; }
+.import-progress-toast b { font-weight: 500; color: var(--c-fff); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trash-page .back-link { margin-bottom: 10px; }
+.trash-list { border-top: 1px solid var(--c-ededef); }
+.trash-row { display: flex; align-items: center; gap: 12px; padding: 13px 2px; border-bottom: 1px solid var(--c-ededef); }
+.trash-info { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.trash-info b { font-size: calc(13px * var(--fs-m, 1)); font-weight: 500; color: var(--c-242527); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trash-info small { font-size: calc(12px * var(--fs-s, 1)); color: var(--c-9aa0a6); }
+.trash-row .button { height: 32px; padding: 0 11px; font-size: calc(12px * var(--fs-s, 1)); gap: 5px; flex: 0 0 auto; }
+@media (max-width: 760px) {
+  .trash-row { flex-wrap: wrap; gap: 8px; }
+  .trash-info { flex-basis: calc(100% - 46px); }
+  .trash-row .button { height: 30px; }
+}
+
+/* ---- 长按菜单 / 星标置顶标记（0.4.0）---- */
+.context-scrim { position: fixed; inset: 0; z-index: var(--z-30); border: 0; background: var(--c-rgba-15-18-20-28); padding: 0; }
+.context-menu { position: fixed; z-index: var(--z-31); min-width: 150px; background: var(--c-fff); border: 1px solid var(--c-eceef0); border-radius: 14px; padding: 5px; display: grid; box-shadow: 0 10px 30px var(--c-rgba-20-24-28-14); }
+.context-menu button { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 0; background: none; font-size: calc(14px * var(--fs-m, 1)); color: var(--c-242527); border-radius: 12px; text-align: left; }
+.context-menu button:active { background: var(--c-f4f5f6); }
+.context-menu button.danger { color: var(--c-c93939); }
+.tile-flag { position: absolute; z-index: var(--z-2); bottom: 10px; left: 8px; display: inline-flex; align-items: center; gap: 3px; font-size: calc(12px * var(--fs-s, 1)); padding: 2px 7px; border-radius: 12px; }
+.tile-flag-pin { background: var(--c-rgba-23-25-28-78); color: var(--c-fff); }
+.tile-flag-star { background: var(--c-rgba-255-255-255-94); color: var(--c-f5a623); border: 1px solid var(--c-f0e3c0); }
+.mode-list .tile-flag { top: auto; bottom: 6px; }
+.format-reader { min-height: 180px; }
+.format-reader img { max-width: 100%; }
+
+/* ---- Loop R1 修复：恢复桌面端阅读器左侧导航栏 ----
+   ReferenceRefresh.css 曾无条件 display:none 隐藏 rail，导致桌面端图标栏消失。
+   这里在最后加载的 WeReadAlign.css 覆盖回来，移动端仍保持隐藏。 ---- */
+@media (min-width: 761px) {
+  .reader-shell .reader-rail { display: flex; }
+}
+
+/* ============================================================
+   Loop R6：PDF 专注阅读布局（2026-11-30）
+   问题：全屏后左右旁支面板常驻（右 268px 笔记栏 + 左 52/112px 图标/缩略图），
+        页面被夹在中间且宽度写死 1400px，组件分散、四周大片空白、仍需手动缩放。
+   方案：默认收起旁支面板；舞台占满剩余高度；两条工具栏改为悬浮不占布局高度；
+        100% 即「适应窗口」（见 PdfReader.tsx 的 fit 计算），窗口变化自动重算。
+   本文件最后加载，以下规则用 .pdf-reader / .is-pdf 提高特异性，一锤定音。
+   ============================================================ */
+
+/* 1) 桌面端右侧笔记栏：默认隐藏，顶部 ⓘ 按钮可展开（此前 state 为 false 却常驻） */
+.reader-shell.is-pdf .reader-inspector { display: none; }
+.reader-shell.is-pdf .reader-inspector.inspector-open { display: block; }
+@media (min-width: 761px) {
+  .reader-shell.is-pdf .reader-rail { display: none; }
+}
+
+/* 2) 左侧缩略图栏：默认显示，顶部目录按钮可收起 */
+.pdf-reader.thumbs-hidden .pdf-thumbnails { display: none; }
+
+/* 3) 舞台占满阅读区；两条工具栏悬浮，不再吃掉页面高度 */
+.pdf-reader .pdf-workspace { position: relative; }
+/* 舞台是普通块级滚动容器，页面靠 margin:auto 居中。
+   以前 flex + safe center：内容小于舞台时居中，一放大超过舞台就切成顶对齐，
+   竖向瞬间位移上百像素且 scrollTop 已贴 0 补不回来——双页「一放大滑到左上角」就是这么来的。 */
+.pdf-reader .pdf-stage {
+  flex: 1; min-height: 0; width: 100%;
+  /* 网格 + align-content:safe center：内容比屏幕矮时在竖直方向居中（双页一打开就在画面中间），
+     内容比屏幕高时 safe 退回 start，从第一页顶开始滚，不会被裁掉上沿。
+     这是全站 .pdf-stage 内边距/对齐的唯一来源，别的文件不要再改 padding。 */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: safe center;
+  /* 双页一屏比屏幕宽时从左边开始排，不能用普通 center 把左半页裁到滚不到的地方 */
+  justify-items: safe center;
+  overflow: auto; padding: 52px 8px 70px;
+  text-align: center;
+  scroll-padding-top: 52px;
+  /* 横向由 JS 推 scrollLeft，浏览器只处理竖向；否则安卓 WebView 会把横滑抢成
+     原生滚动并立刻发 touchcancel，表现就是“左右移不动/一移就翻页”。 */
+  touch-action: pan-y;
+  overscroll-behavior-x: contain;
+  scroll-padding-bottom: 70px;
+}
+.pdf-reader .pdf-stage > .pdf-page-wrap,
+.pdf-reader .pdf-stage > .pdf-spread,
+.pdf-reader .pdf-stage > .pdf-scroll { margin-left: auto; margin-right: auto; }
+/* 双页/放大时必须从左边第一页开始看。auto 外边距 + 安全居中在某些 WebView 上会把
+   656px 的跨页居中成 -133px，第一页的文字全被推到屏幕左边外，用户只看到一页白纸。 */
+.pdf-reader.mode-double .pdf-stage { display: grid !important; justify-items: start !important; justify-content: start !important; }
+.pdf-reader.mode-double .pdf-stage > .pdf-spread { margin-left: 0 !important; margin-right: 0 !important; }
+.pdf-reader .pdf-stage > .pdf-spread { width: max-content; }
+.pdf-reader .pdf-toolbar {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+  z-index: var(--z-4); height: 42px; flex: 0 0 auto;
+  gap: 12px; padding: 0 9px;
+  border: 1px solid var(--c-e3e8ed); border-radius: 12px;
+  background: var(--c-rgba-255-255-255-94); box-shadow: none;
+}
+.pdf-reader .pdf-thumbs-toggle {
+  width: 26px; height: 26px; display: grid; place-items: center;
+  border: 0; border-radius: 12px; background: transparent; color: var(--c-637182);
+}
+.pdf-reader .pdf-thumbs-toggle:hover, .pdf-reader .pdf-thumbs-toggle[aria-pressed="true"] { background: var(--c-eaf4fd); color: var(--c-2589e8); }
+
+/* 顶部翻页器：上/下一页 34×34，中间页码可直接敲，回车跳转 */
+.pdf-reader .pdf-page-nav { gap: 2px; padding: 2px; border-radius: 11px; }
+.pdf-reader .pdf-page-nav .pdf-page-step {
+  width: 34px; height: 34px; display: grid; place-items: center;
+  border: 0; border-radius: 9px; background: transparent; color: var(--c-5f6d7c);
+  transition: background .15s ease, color .15s ease, transform .12s ease;
+}
+.pdf-reader .pdf-page-nav .pdf-page-step:hover:not(:disabled) { background: var(--c-edf3f9); color: var(--c-1f6fb2); }
+.pdf-reader .pdf-page-nav .pdf-page-step:active:not(:disabled) { transform: scale(.95); }
+.pdf-reader .pdf-page-nav .pdf-page-step:disabled { opacity: .34; cursor: default; }
+.pdf-reader .pdf-page-count { display: flex; align-items: center; gap: 2px; padding: 0 3px; line-height: 1; }
+.pdf-reader .pdf-page-count input {
+  width: 34px; height: 32px; padding: 0 2px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--c-344152); font-size: calc(15px * var(--fs-m, 1)); font-weight: 600;
+  text-align: center; font-variant-numeric: tabular-nums; outline: none;
+}
+.pdf-reader .pdf-page-count input:focus { background: var(--c-fff); box-shadow: inset 0 0 0 1px var(--c-cfdfee); }
+.pdf-reader .pdf-page-sep { color: var(--c-a2acb8); font-size: calc(12px * var(--fs-s, 1)); }
+.pdf-reader .pdf-page-total { min-width: 18px; color: var(--c-78838f); font-size: calc(12px * var(--fs-s, 1)); }
+.pdf-reader .pdf-page-count input::-webkit-outer-spin-button,
+.pdf-reader .pdf-page-count input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.pdf-reader .pdf-bottom-controls {
+  position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+  z-index: var(--z-4); max-width: calc(100% - 16px);
+  border: 1px solid var(--c-e3e8ed); box-shadow: none;
+  background: var(--c-rgba-255-255-255-96);
+}
+
+/* 4) 页面容器跟随 canvas 实际宽度；去掉投影，只用 hairline 分界 */
+.pdf-reader .pdf-page-wrap {
+  width: fit-content; max-width: none; flex: 0 0 auto;
+  background: var(--c-fff); outline: 1px solid var(--c-e5e8ec); box-shadow: none; line-height: 0;
+}
+.pdf-reader .pdf-page-wrap canvas { display: block; width: auto; max-width: none; height: auto; }
+.pdf-reader .pdf-page-wrap { position: relative; }
+.pdf-reader .pdf-scroll-page { position: relative; }
+.pdf-reader .pdf-page-error { position: absolute; inset: 0; z-index: var(--z-6); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px; background: var(--c-f7f8f7); color: var(--c-465a4c); line-height: 1.4; text-align: center; }
+.pdf-reader .pdf-page-error b { font-size: calc(13px * var(--fs-m, 1)); }
+.pdf-reader .pdf-page-error small { font-size: calc(11px * var(--fs-s, 1)); color: var(--c-7c8b80); }
+.pdf-reader .pdf-page-error button { margin-top: 4px; border: 1px solid var(--c-cfd9d1); border-radius: 8px; background: var(--c-fff); color: var(--c-376046); padding: 5px 10px; font-size: calc(12px * var(--fs-s, 1)); }
+
+/* 4b) 双页 / 连续滚动：以前这两个布局只是换了个 class 名，页面纹丝不动（审计 D 级）。
+      现在双页是左右两页并排（各自带批注层），连续滚动是全部页面竖排、滚到附近才渲染 */
+.pdf-reader .pdf-spread { display: flex; gap: 12px; align-items: flex-start; justify-content: center; flex: 0 0 auto; }
+.pdf-reader .pdf-scroll { display: flex; flex-direction: column; align-items: center; gap: 16px; flex: 1 1 100%; min-width: 100%; }
+/* 连续滚动必须是一个真正可滚的块级容器：flex 的 safe center 在 WebView 里会把超长内容裁住，滚不到底 */
+.pdf-reader.mode-scroll .pdf-stage { display: block; overflow-x: auto; overflow-y: auto; }
+.pdf-reader.mode-scroll .pdf-scroll { width: fit-content; min-width: 100%; margin: 0 auto; }
+.pdf-reader .pdf-scroll-page { flex: 0 0 auto; background: var(--c-fff); outline: 1px solid var(--c-e5e8ec); line-height: 0; }
+.pdf-reader .pdf-scroll-page canvas { display: block; }
+.pdf-reader .pdf-page-placeholder { display: grid; place-items: center; background: var(--c-f4f6f8); color: var(--c-9aa7b4); font-size: calc(13px * var(--fs-m, 1)); line-height: 1; }
+
+/* 5) 左右翻页按钮悬停才显现，避免铺满后像散落的浮块 */
+.pdf-reader .pdf-side-button { opacity: 0; transition: opacity .16s ease; }
+.pdf-reader .pdf-stage:hover .pdf-side-button { opacity: 1; }
+
+/* 6) 小屏：留出底部工具栏与标签栏空间，工具栏仍横向紧凑 */
+@media (max-width: 760px) {
+  .pdf-reader .pdf-stage { padding: 52px 8px calc(70px + env(safe-area-inset-bottom)); }
+  .pdf-reader .pdf-toolbar { height: 44px; padding: 0 8px; gap: 5px; }
+  .pdf-reader .pdf-page-nav { gap: 0; padding: 0; }
+  .pdf-reader .pdf-page-nav .pdf-page-step { width: 34px; height: 34px; }
+  .pdf-reader .pdf-page-count { padding: 0 1px; }
+  .pdf-reader .pdf-page-count input { width: 32px; height: 32px; font-size: calc(14px * var(--fs-m, 1)); }
+  .pdf-reader .pdf-page-total { font-size: calc(11px * var(--fs-s, 1)); min-width: 14px; }
+  .pdf-reader .pdf-bottom-controls { bottom: 8px; overflow-x: auto; white-space: nowrap; }
+  .pdf-reader .pdf-side-button { opacity: .75; }
+}
+
+/* 7) 「填满内容」模式：内容已按包围盒居中铺满，页面本身比舞台大出的部分是白边，
+      不需要滚动条（否则会看到可滚动的空白，正是用户反感的"大片空白"）。 */
+.pdf-reader.is-fillfit .pdf-stage { overflow: hidden; }
+/* 卡片右上角「⋯」：菜单唯一入口。点卡片本身直接打开，长按只负责拖拽，三者互不抢。 */
+.document-tile-wrap .tile-more { position: absolute; top: 4px; right: 6px; z-index: var(--z-4); width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--c-7c8288); opacity: 0; transition: opacity .16s ease, color .16s ease; }
+/* 视觉只有 28px，热区补到 44×44，满足触控红线又不破坏无圆圈的观感 */
+.document-tile-wrap .tile-more::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.document-tile-wrap:hover .tile-more, .tile-more:focus-visible { opacity: 1; }
+.document-tile-wrap .tile-more:hover { color: var(--c-1f2328); }
+@media (hover: none) { .document-tile-wrap .tile-more { opacity: .85; } }
+.document-tile-wrap.is-selecting .tile-more { display: none; }
+/* 阅读时长：按书一行，点进去接着上次进度读 */
+.reading-time-list { display: grid; gap: 10px; margin-top: 14px; }
+.reading-time-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--c-eceff2); border-radius: 14px; background: var(--c-fff); text-align: left; color: var(--c-2f3439); }
+.reading-time-row:active { background: var(--c-f7f9fb); }
+.reading-time-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px; background: var(--c-f2f5f8); color: var(--c-6b7278); }
+.reading-time-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.reading-time-main b { font-size: calc(14px * var(--fs-m, 1)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reading-time-main small { font-size: calc(12px * var(--fs-s, 1)); color: var(--c-8b9198); }
+.reading-time-empty { margin-top: 20px; color: var(--c-98a0a6); font-size: calc(13px * var(--fs-m, 1)); }
+/* 收藏：弹一下、轻轻回正，旁边甩出一颗小星屑。
+   五角星转满 360° 时，每 72° 就长得一模一样，小尺寸下看着像在“跳格”，
+   越加帧越像卡顿；所以改成苹果那种弹簧式缩放，只带一点轻微倾角。
+   动画由 JS 直接挂在同一个星形节点上重播，不靠 React 重挂载，点下去不会先掉一帧。 */
+.document-star .star-glyph { display: grid; place-items: center; width: 18px; height: 18px; line-height: 0; transform-origin: 50% 50%; backface-visibility: hidden; }
+.document-star .star-spark { position: absolute; left: 50%; top: 50%; display: block; width: 6px; height: 6px; line-height: 0; color: var(--c-e8a33d); pointer-events: none; animation: star-fly .4s cubic-bezier(.18, .72, .26, 1) forwards; }
+/* 星屑只甩出去一小段：起手比主星略大，随后一边缩小一边淡出，不再飞半张卡片那么远 */
+@keyframes star-fly {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1.18); }
+  14% { opacity: .95; transform: translate(calc(-50% + 2px), calc(-50% - 2px)) scale(1.02); }
+  32% { opacity: .82; transform: translate(calc(-50% + 5px), calc(-50% - 5px)) scale(.72); }
+  55% { opacity: .56; transform: translate(calc(-50% + 8px), calc(-50% - 8px)) scale(.46); }
+  76% { opacity: .24; transform: translate(calc(-50% + 11px), calc(-50% - 11px)) scale(.2); }
+  100% { opacity: 0; transform: translate(calc(-50% + 13px), calc(-50% - 13px)) scale(.06); }
+}
+@media (prefers-reduced-motion: reduce) { .document-star .star-spark { display: none; } }

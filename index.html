@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/app-icon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="资料哭，个人本地知识资料库" />
+    <title>资料哭</title>
+    <script>
+      // 首帧前同步主题：避免夜间模式冷启动先闪白；只认白名单值，异常时保持默认
+      (function () {
+        var colors = { cream: '#fdf8ee', night: '#121317', eye: '#cfe5cd' }
+        try {
+          var theme = localStorage.getItem('zlk-theme-v1')
+          if (theme === 'cream' || theme === 'night' || theme === 'eye') {
+            document.documentElement.setAttribute('data-theme', theme)
+            var meta = document.querySelector('meta[name="theme-color"]')
+            if (meta) meta.setAttribute('content', colors[theme])
+          }
+        } catch (error) { /* 禁止 localStorage 时按默认主题启动 */ }
+      })()
+    </script>
+    <style>
+      html { background: #fbfcfa; }
+      html[data-theme='cream'] { background: #fdf8ee; }
+      html[data-theme='night'] { background: #121317; color-scheme: dark; }
+      html[data-theme='eye'] { background: #cfe5cd; }
+      #boot-fallback { position: fixed; inset: 0; background: var(--boot-bg, #fbfcfa); z-index: 1; }
+      /* 只有真出问题（白屏兜底 / 未捕获异常）才变成居中的报错层；跟随主题避免夜间刺眼白块 */
+      #boot-fallback.boot-fail { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--boot-fg, #202124); font: 15px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+      #boot-fallback button { height: 42px; padding: 0 22px; border: 0; border-radius: 21px; background: var(--boot-btn-bg, #2e7be9); color: var(--boot-btn-fg, #fff); font-size: 15px; }
+      #boot-fallback small { color: var(--boot-sub, #8a8f98); font-size: 12px; max-width: 82vw; text-align: center; }
+      html[data-theme='cream'] { --boot-bg: #fdf8ee; --boot-fg: #2a2118; --boot-sub: #7d6e5a; --boot-btn-bg: #1f5bb5; --boot-btn-fg: #fffaf0; }
+      html[data-theme='night'] { --boot-bg: #121317; --boot-fg: #e7e8ec; --boot-sub: #8d919c; --boot-btn-bg: #74aaff; --boot-btn-fg: #0a1220; }
+      html[data-theme='eye'] { --boot-bg: #cfe5cd; --boot-fg: #1f2d25; --boot-sub: #586d61; --boot-btn-bg: #2b6e55; --boot-btn-fg: #f2faf1; }
+    </style>
+  </head>
+  <body>
+    <div id="boot-fallback"></div>
+    <div id="root"></div>
+    <script>
+      // 白屏兜底：6 秒还没渲染出东西，就给一句话和一颗按钮，别让人对着纯白发呆
+      window.setTimeout(function () {
+        var root = document.getElementById('root')
+        var boot = document.getElementById('boot-fallback')
+        if (!boot) return
+        if (root && root.children.length) { boot.remove(); return }
+        boot.className = 'boot-fail'
+        boot.innerHTML = '<span>界面没能打开</span><small>刚更新完的话，点一下重新加载通常就好了</small><button onclick="location.reload()">重新加载</button>'
+      }, 6000)
+      window.addEventListener('error', function (event) {
+        var root = document.getElementById('root')
+        if (root && root.children.length) return
+        var boot = document.getElementById('boot-fallback')
+        if (!boot) return
+        var text = String((event && event.message) || '未知错误').slice(0, 80)
+        boot.className = 'boot-fail'
+        boot.innerHTML = '<span>界面出错了</span><small>' + text + '</small><button onclick="location.reload()">重新加载</button>'
+      })
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

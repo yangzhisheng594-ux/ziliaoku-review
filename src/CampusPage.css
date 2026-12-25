@@ -1,0 +1,508 @@
+/* 校园服务页：与 PickupPage 同一套品牌规范，只用 theme.css token，无投影无渐变。 */
+.campus-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--wr-text);
+  padding-bottom: 32px;
+}
+
+.campus-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: var(--wr-fs-page);
+  font-weight: 700;
+  color: var(--wr-text);
+}
+
+.campus-head p {
+  margin: 0;
+  max-width: 680px;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-3);
+  line-height: 1.5;
+}
+
+.campus-notice {
+  padding: 10px 14px;
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-small);
+  font-weight: 600;
+}
+
+.campus-notice.is-error {
+  background: var(--wr-surface);
+  color: var(--wr-danger);
+}
+
+.campus-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-m);
+  background: var(--wr-surface);
+}
+
+.campus-tab {
+  min-height: 44px;
+  padding: 6px 4px;
+  border: none;
+  border-radius: var(--wr-radius-s);
+  background: transparent;
+  color: var(--wr-text-2);
+  font-family: inherit;
+  font-size: var(--wr-fs-body);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.campus-tab:hover {
+  color: var(--wr-text);
+}
+
+.campus-tab.is-active {
+  background: var(--wr-page);
+  color: var(--wr-accent);
+}
+
+.campus-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.campus-section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.campus-section-title b {
+  font-size: var(--wr-fs-title);
+  color: var(--wr-text);
+}
+
+.campus-section-title small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.campus-link-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+  overflow: hidden;
+}
+
+.campus-link-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  border: none;
+  border-top: 1px solid var(--wr-line);
+  background: transparent;
+  color: var(--wr-text);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.campus-link-row:first-child {
+  border-top: none;
+}
+
+.campus-link-row:hover {
+  background: var(--wr-surface);
+}
+
+.campus-link-row:active {
+  background: var(--wr-accent-weak);
+}
+
+.campus-link-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+}
+
+.campus-link-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.campus-link-main b {
+  font-size: var(--wr-fs-body);
+  font-weight: 600;
+  color: var(--wr-text);
+}
+
+.campus-link-main small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+  line-height: 1.4;
+}
+
+.campus-link-row > svg {
+  flex: none;
+  color: var(--wr-text-3);
+}
+
+.campus-tag {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: var(--wr-radius-xs);
+  background: var(--wr-surface);
+  color: var(--wr-text-2);
+  font-size: var(--wr-fs-cap);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.campus-foot {
+  margin: 0;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+  line-height: 1.5;
+}
+
+.campus-empty {
+  margin: 0;
+  padding: 18px 14px;
+  border: 1px dashed var(--wr-line-strong);
+  border-radius: var(--wr-radius-l);
+  color: var(--wr-text-3);
+  font-size: var(--wr-fs-small);
+  text-align: center;
+}
+
+/* 考试信息 */
+.campus-exam-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-paper);
+  color: var(--wr-text-2);
+}
+
+.campus-exam-summary > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--wr-accent);
+}
+
+.campus-exam-summary p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--wr-fs-small);
+  line-height: 1.5;
+}
+
+.campus-exam-summary b {
+  color: var(--wr-text);
+  font-size: var(--wr-fs-body);
+}
+
+.campus-exam-summary span {
+  color: var(--wr-accent);
+  font-weight: 600;
+}
+
+.campus-exam-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+}
+
+.campus-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+}
+
+.campus-field.is-wide,
+.campus-exam-form-actions.is-wide {
+  grid-column: 1 / -1;
+}
+
+.campus-field input {
+  width: 100%;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-paper);
+  color: var(--wr-text);
+  font-family: inherit;
+  font-size: var(--wr-fs-body);
+}
+
+.campus-field input:focus {
+  outline: none;
+  border-color: var(--wr-accent);
+}
+
+.campus-exam-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.campus-exam-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.campus-exam-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+}
+
+.campus-exam-item.is-past {
+  background: var(--wr-surface);
+}
+
+.campus-exam-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.campus-exam-item-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.campus-exam-item-head b {
+  font-size: var(--wr-fs-title);
+  color: var(--wr-text);
+  overflow-wrap: anywhere;
+}
+
+.campus-exam-item.is-past .campus-exam-item-head b {
+  color: var(--wr-text-2);
+}
+
+.campus-exam-item-head small {
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-2);
+}
+
+.campus-exam-days {
+  flex: none;
+  padding: 4px 9px;
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+  font-size: var(--wr-fs-cap);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.campus-exam-days.is-today {
+  background: var(--wr-accent);
+  color: var(--wr-on-accent);
+}
+
+.campus-exam-item.is-past .campus-exam-days {
+  background: var(--wr-page);
+  color: var(--wr-text-3);
+}
+
+.campus-exam-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  font-size: var(--wr-fs-small);
+  color: var(--wr-text-2);
+}
+
+.campus-exam-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.campus-mini-button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--wr-line-strong);
+  border-radius: var(--wr-radius-s);
+  background: var(--wr-page);
+  color: var(--wr-text-2);
+  font-family: inherit;
+  font-size: var(--wr-fs-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.campus-mini-button:hover {
+  background: var(--wr-surface);
+}
+
+.campus-mini-button.is-accent {
+  border-color: var(--wr-accent);
+  background: var(--wr-accent-weak);
+  color: var(--wr-accent);
+}
+
+.campus-mini-button.is-danger {
+  color: var(--wr-danger);
+}
+
+/* 校园攻略 */
+.campus-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.campus-guide {
+  border: 1px solid var(--wr-line);
+  border-radius: var(--wr-radius-l);
+  background: var(--wr-page);
+  overflow: hidden;
+}
+
+.campus-guide.is-open {
+  border-color: var(--wr-line-strong);
+}
+
+.campus-guide-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 14px;
+  border: none;
+  background: transparent;
+  color: var(--wr-text);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.campus-guide-head:hover {
+  background: var(--wr-surface);
+}
+
+.campus-guide-head .campus-tag {
+  margin-top: 2px;
+}
+
+.campus-guide-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.campus-guide-title b {
+  font-size: var(--wr-fs-body);
+  color: var(--wr-text);
+}
+
+.campus-guide-title small {
+  font-size: var(--wr-fs-cap);
+  color: var(--wr-text-3);
+  line-height: 1.45;
+}
+
+.campus-guide-head > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--wr-text-3);
+}
+
+.campus-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px 14px 34px;
+  border-top: 1px solid var(--wr-line);
+  background: var(--wr-paper);
+  color: var(--wr-text-2);
+  font-size: var(--wr-fs-small);
+  line-height: 1.55;
+}
+
+.campus-guide-steps li::marker {
+  color: var(--wr-accent);
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .campus-exam-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .campus-link-row {
+    gap: 9px;
+    padding: 10px 12px;
+  }
+
+  .campus-tag {
+    padding: 2px 6px;
+  }
+}
+
+@media (max-width: 380px) {
+  .campus-tab {
+    font-size: var(--wr-fs-small);
+  }
+
+  .campus-link-icon {
+    width: 34px;
+    height: 34px;
+  }
+}

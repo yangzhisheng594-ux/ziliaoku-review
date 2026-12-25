@@ -1,0 +1,101 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "资料哭",
+  "version": "4.4.17",
+  "identifier": "com.ziliaoku.app",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run dev -- --port 1420",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "资料哭",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 980,
+        "minHeight": 640,
+        "resizable": true,
+        "fullscreen": false,
+        "backgroundColor": "#ffffff"
+      },
+      {
+        "label": "subtitle",
+        "title": "资料哭 · 悬浮字幕",
+        "width": 760,
+        "height": 132,
+        "minWidth": 280,
+        "minHeight": 84,
+        "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "visible": false,
+        "backgroundColor": "#00000000"
+      },
+      {
+        "label": "floatball",
+        "title": "资料哭 · 悬浮球 Agent",
+        "width": 48,
+        "height": 48,
+        "minWidth": 48,
+        "minHeight": 48,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "backgroundColor": "#00000000"
+      },
+      {
+        "label": "floatpanel",
+        "title": "资料哭 · 悬浮球对话",
+        "width": 322,
+        "height": 520,
+        "minWidth": 280,
+        "minHeight": 320,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "backgroundColor": "#00000000"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "android": {
+      "debugApplicationIdSuffix": ".debug"
+    }
+  },
+  "plugins": {
+    "sql": {
+      "preload": [
+        "sqlite:ziliaoku.db"
+      ]
+    }
+  }
+}
+
+

@@ -1,0 +1,51 @@
+/* 2.0–4.0 新页面共享轻量样式（严格走 theme.css 的 --wr-* / --c-* / --wr-fs-* token，不写死色值与 px 字号） */
+.np-page { padding: 18px 20px 40px; max-width: 1040px; margin: 0 auto; color: var(--wr-text); }
+.np-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.np-head h1 { display: flex; align-items: center; gap: 8px; font-size: var(--wr-fs-20); margin: 0 0 6px; color: var(--wr-text); }
+.np-head p { margin: 0; font-size: var(--wr-fs-small); color: var(--wr-text-2); line-height: 1.5; max-width: 720px; }
+.np-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.np-tab { border: 1px solid var(--wr-line); background: var(--wr-surface); color: var(--wr-text); border-radius: var(--wr-radius-pill); padding: 7px 14px; font-size: var(--wr-fs-small); cursor: pointer; }
+.np-tab.is-active { background: var(--wr-accent); border-color: var(--wr-accent); color: var(--wr-on-accent); }
+.np-card { background: var(--wr-page); border: 1px solid var(--wr-line); border-radius: var(--wr-radius-s); padding: 14px; margin-bottom: 12px; }
+.np-card h3 { margin: 0 0 8px; font-size: var(--wr-fs-title); color: var(--wr-text); }
+.np-card p { font-size: var(--wr-fs-small); line-height: 1.6; }
+.np-muted { font-size: var(--wr-fs-cap); color: var(--wr-text-2); }
+.np-banner { padding: 10px 12px; border-radius: var(--wr-radius-xs); font-size: var(--wr-fs-small); line-height: 1.5; margin-bottom: 12px; border: 1px solid var(--wr-line-strong); background: var(--wr-surface); color: var(--wr-text); }
+.np-banner.is-info { border-color: var(--wr-accent); background: var(--wr-accent-weak); }
+.np-banner.is-warn { border-color: var(--c-b45309); background: var(--c-fff8e6); color: var(--c-b45309); }
+.np-banner.is-danger { border-color: var(--wr-danger); background: var(--c-fdecea); color: var(--wr-danger); }
+.np-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.np-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.np-stack { display: flex; flex-direction: column; gap: 8px; }
+.np-input, .np-textarea, .np-select { font: inherit; font-size: var(--wr-fs-small); color: var(--wr-text); background: var(--wr-page); border: 1px solid var(--wr-line-strong); border-radius: var(--wr-radius-xs); padding: 8px 10px; box-sizing: border-box; }
+.np-textarea { width: 100%; min-height: 96px; resize: vertical; flex: 1 1 240px; line-height: 1.5; }
+.np-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--wr-fs-cap); color: var(--wr-text-2); flex: 1 1 160px; }
+.np-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid var(--wr-line-strong); background: var(--wr-surface); color: var(--wr-text); border-radius: var(--wr-radius-xs); padding: 7px 12px; font-size: var(--wr-fs-small); cursor: pointer; min-height: 34px; }
+.np-btn:disabled, .np-btn.disabled { opacity: .55; cursor: not-allowed; }
+.np-btn.is-primary { background: var(--wr-accent); border-color: var(--wr-accent); color: var(--wr-on-accent); }
+.np-btn.is-danger { color: var(--wr-danger); border-color: var(--wr-danger); }
+.np-badge { display: inline-flex; align-items: center; border-radius: var(--wr-radius-pill); padding: 2px 8px; font-size: var(--wr-fs-11); font-weight: 600; background: var(--wr-surface); color: var(--wr-text-2); }
+.np-badge.risk-critical { background: var(--c-fdecea); color: var(--wr-danger); }
+.np-badge.risk-high { background: var(--c-fff1ef); color: var(--c-b45309); }
+.np-badge.risk-medium { background: var(--c-fff8e6); color: var(--c-b45309); }
+.np-badge.risk-low { background: var(--c-eef7f0); color: var(--c-4a7d57); }
+.np-grid-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.np-stat { background: var(--wr-page); border: 1px solid var(--wr-line); border-radius: var(--wr-radius-s); padding: 10px 12px; }
+.np-stat small { display: block; font-size: var(--wr-fs-cap); color: var(--wr-text-2); }
+.np-stat b { font-size: var(--wr-fs-22); color: var(--wr-text); }
+.np-chat-list { display: flex; flex-direction: column; gap: 10px; max-height: 56vh; overflow-y: auto; padding: 4px 2px 12px; }
+.np-msg { max-width: 88%; padding: 10px 12px; border-radius: var(--wr-radius-s); font-size: var(--wr-fs-body); line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+.np-msg.is-user { align-self: flex-end; background: var(--wr-accent); color: var(--wr-on-accent); border-bottom-right-radius: var(--wr-radius-xs); }
+.np-msg.is-assistant { align-self: flex-start; background: var(--wr-surface); color: var(--wr-text); border: 1px solid var(--wr-line); border-bottom-left-radius: var(--wr-radius-xs); width: 88%; }
+.np-tool-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.np-tool-chip { font-size: var(--wr-fs-11); padding: 2px 7px; border-radius: var(--wr-radius-xs); background: var(--wr-accent-weak); color: var(--wr-accent); }
+.np-tool-chip.is-fail { background: var(--c-fdecea); color: var(--wr-danger); }
+.np-approval { border: 2px solid var(--wr-accent); border-radius: var(--wr-radius-s); padding: 14px; margin: 10px 0; background: var(--wr-page); }
+.np-approval.is-external { border-color: var(--c-b45309); }
+.np-mem-receipt { font-size: var(--wr-fs-cap); color: var(--wr-text-2); margin-top: 8px; border-top: 1px dashed var(--wr-line-strong); padding-top: 6px; }
+.np-widget-preview { border-radius: var(--wr-radius-l); padding: 14px 15px; background: var(--wr-page); border: 1px solid var(--wr-accent); box-shadow: inset 0 0 0 999px var(--wr-veil); min-height: 142px; display: flex; flex-direction: column; gap: 6px; }
+.np-widget-preview b { font-size: var(--wr-fs-body); color: var(--wr-accent); }
+.np-widget-preview div { font-size: var(--wr-fs-small); color: var(--wr-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-widget-preview small { font-size: var(--wr-fs-11); color: var(--wr-text-2); margin-top: auto; }
+.np-comment { border-top: 1px solid var(--wr-line); padding: 9px 0 0; margin-top: 9px; font-size: var(--wr-fs-small); }
+.np-comment.is-reply { margin-left: 22px; padding-left: 10px; border-left: 2px solid var(--wr-line-strong); }

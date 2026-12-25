@@ -1,0 +1,535 @@
+/* ============================================================
+   Settings.css — 设置页
+   跟「我」页同一套：白卡片、hairline 分隔、唯一强调蓝。
+   手机上整页可滚，按钮热区不小于 44px。
+   ============================================================ */
+
+.settings-page {
+  max-width: 700px;
+  margin: 0 auto;
+  padding: 4px 12px 36px;
+  color: var(--wr-text);
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0 10px;
+}
+
+.settings-head h1 {
+  font-size: var(--wr-fs-22);
+  font-weight: 700;
+  margin: 0;
+}
+
+.settings-back {
+  width: 40px;
+  height: 40px;
+  margin-left: -8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--wr-text);
+  cursor: pointer;
+}
+
+.settings-back:active { background: var(--wr-line); }
+
+.settings-group {
+  background: var(--wr-card);
+  border-radius: 14px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px var(--c-rgba-20-22-26-0-04);
+}
+
+.settings-title {
+  display: block;
+  margin: 0;
+  padding: 12px 16px 4px;
+  font-size: calc(12px * var(--fs-m, 1));
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--wr-text-3);
+}
+
+.settings-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.settings-row + .settings-row { border-top: 1px solid var(--wr-line); }
+.settings-row-button { cursor: pointer; }
+.settings-row-button:active { background: var(--c-fafafa); }
+.settings-row-stack { flex-direction: column; align-items: stretch; gap: 9px; }
+/* App.css 旧版 .settings-row 带着 69px 最小高、底部边线和 nth-child(2) 拉满；只作用于本页时压掉 */
+.settings-page .settings-row { min-height: 0; border-bottom: 0; }
+.settings-page .settings-row > span.settings-tag { flex: none; display: inline-flex; align-items: center; }
+
+.settings-row-text { flex: 1; min-width: 0; display: block; }
+
+.settings-row-text b {
+  display: block;
+  font-size: calc(15px * var(--fs-l, 1));
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.settings-row-text small {
+  display: block;
+  margin-top: 4px;
+  font-size: calc(12.5px * var(--fs-m, 1));
+  line-height: 1.45;
+  color: var(--wr-text-3);
+}
+
+.settings-row-text .settings-tag {
+  display: inline-block;
+  margin-top: 5px;
+}
+
+.settings-tag {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--c-f2f4f7);
+  font-size: calc(12px * var(--fs-s, 1));
+  color: var(--wr-text-2);
+}
+
+.settings-row-end { flex: none; color: var(--wr-text-3); transition: transform 0.18s ease; }
+.settings-row-end.open { transform: rotate(90deg); }
+/* 个人 Agent 设置页：Mika 同款行（左图标 / 右灰字状态 / ›） */
+.settings-row-icon { flex: none; color: var(--wr-text-2); }
+.settings-row-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(14px * var(--fs-m, 1));
+  color: var(--wr-text-3);
+}
+
+/* ---- 胶囊开关 ---- */
+.settings-switch {
+  flex: none;
+  width: 44px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--c-e3e6ea);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+
+.settings-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--c-fff);
+  box-shadow: 0 1px 3px var(--c-rgba-0-0-0-0-18);
+  transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+.settings-switch.on { background: var(--wr-accent); }
+.settings-switch.on::after { transform: translateX(18px); }
+
+/* ---- 分段选择 ---- */
+.settings-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.settings-chips-wrap { margin-top: 10px; }
+
+.settings-chip {
+  min-width: 62px;
+  min-height: 36px;
+  padding: 0 15px;
+  border: 1px solid var(--wr-line);
+  border-radius: 999px;
+  background: var(--c-fafbfc);
+  font-size: calc(13.5px * var(--fs-m, 1));
+  color: var(--wr-text-2);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.settings-chip:active { transform: scale(0.97); }
+
+.settings-chip.active {
+  background: var(--c-rgba-46-123-233-0-1);
+  border-color: var(--c-rgba-46-123-233-0-45);
+  color: var(--wr-accent);
+  font-weight: 600;
+}
+
+.settings-text-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--wr-line);
+  border-radius: 999px;
+  background: var(--c-fafbfc);
+  font-size: calc(13px * var(--fs-m, 1));
+  color: var(--wr-text-2);
+  cursor: pointer;
+}
+
+.settings-text-button:active { background: var(--wr-line); }
+
+/* ---- 格式清单 ---- */
+.settings-formats { padding: 2px 18px 16px; }
+.settings-format-group + .settings-format-group { margin-top: 14px; }
+
+.settings-format-group p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: calc(14px * var(--fs-m, 1));
+  color: var(--wr-text);
+}
+
+.settings-format-group small {
+  display: block;
+  margin-top: 3px;
+  font-size: calc(12px * var(--fs-s, 1));
+  color: var(--wr-text-3);
+}
+
+.settings-ext {
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--c-f5f6f8);
+  font-size: calc(12px * var(--fs-s, 1));
+  color: var(--wr-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-foot {
+  margin: 4px 0 0;
+  padding: 6px 16px 14px;
+  text-align: center;
+  font-size: calc(11.5px * var(--fs-s, 1));
+  color: var(--wr-text-3);
+}
+
+/* ---- 「我」页右上角设置入口 ---- */
+.weread-me header.me-header { position: relative; }
+.weread-me .me-gear {
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--wr-text-2);
+  cursor: pointer;
+}
+
+.weread-me .me-gear:active { background: var(--wr-line); color: var(--wr-text); }
+
+@media (max-width: 420px) {
+  .settings-page { padding: 4px 10px 32px; }
+  .settings-row { padding: 14px 15px; gap: 12px; }
+  .settings-row-text b { font-size: calc(15px * var(--fs-m, 1)); }
+  .settings-formats { padding: 2px 15px 14px; }
+  .settings-chip { min-width: 56px; padding: 0 13px; }
+}
+/* 翻译配置输入框：和设置页其他行同一个节奏，不要花哨描边 */
+.settings-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  font-size: calc(14px * var(--fs-m, 1));
+  color: var(--c-14171a);
+  background: var(--c-f6f7f8);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  outline: none;
+}
+.settings-input:focus, .settings-input:focus-visible { background: var(--c-fff); border-color: var(--wr-accent); outline: 2px solid var(--wr-accent); outline-offset: -2px; box-shadow: none; }
+.settings-input::placeholder { color: var(--c-a8adb5); }
+
+/* ── 诊断日志页 ─────────────────────────────────────────── */
+.settings-head h1 { flex: 1; }
+.diag-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--c-f7f8fa);
+  color: var(--wr-text-2);
+  font-size: calc(12px * var(--fs-s, 1));
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 320px;
+  overflow: auto;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.diag-empty {
+  margin: 0;
+  padding: 14px;
+  color: var(--wr-text-3);
+  font-size: calc(13px * var(--fs-m, 1));
+}
+.diag-list { display: flex; flex-direction: column; gap: 8px; }
+.diag-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--c-fbfbfc);
+  border: 1px solid var(--c-eef0f3);
+}
+.diag-kind {
+  flex: none;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: calc(11px * var(--fs-s, 1));
+  font-weight: 600;
+  background: var(--c-eef2f8);
+  color: var(--c-4a5a70);
+}
+.diag-kind.diag-js, .diag-kind.diag-promise { background: var(--c-fdeceb); color: var(--c-b4392f); }
+.diag-kind.diag-slow { background: var(--c-fff4e3); color: var(--c-96631a); }
+.diag-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.diag-body b { font-size: calc(11px * var(--fs-s, 1)); color: var(--wr-text-3); font-weight: 500; }
+.diag-body small { font-size: calc(12.5px * var(--fs-m, 1)); color: var(--wr-text-1); line-height: 1.5; word-break: break-all; }
+
+/* ---------- 设置页内折叠板块（隐私 / 使用说明 / 诊断） ---------- */
+.settings-note { display: block; margin-top: 2px; font-size: calc(11px * var(--fs-s, 1)); font-weight: 400; color: var(--wr-text-3); line-height: 1.5; }
+
+/* 隐私与政策二级页：顶部三段横切，正文直接铺开 */
+.legal-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  margin: 0 0 16px;
+  background: var(--wr-line);
+  border-radius: 9px;
+}
+.legal-tabs button {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  padding: 0 4px;
+  height: 30px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--wr-text-2);
+  font-family: inherit;
+  font-size: calc(12.5px * var(--fs-m, 1));
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease;
+}
+.legal-tabs button[aria-selected='true'] {
+  background: var(--wr-card);
+  color: var(--wr-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px var(--c-rgba-20-22-26-06);
+}
+.legal-body { animation: settings-fold-in .16s ease-out; }
+.legal-body .privacy-hero { margin-bottom: 18px; }
+/* 二级页不压底部 tab，跟微信读书一样整页只留正文 */
+body:has(.legal-page) .mobile-tabbar { display: none; }
+.legal-page { padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
+.settings-fold {
+  padding: 4px 14px 14px;
+  border-top: 1px solid var(--wr-line);
+  animation: settings-fold-in .18s ease-out;
+}
+.settings-fold .privacy-hero { margin-bottom: 16px; }
+.settings-fold .privacy-section { margin-bottom: 16px; }
+@keyframes settings-fold-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+/* 诊断折叠：只露结论和最近三条，细节留给「复制全部」 */
+.diag-fold { padding-top: 10px; }
+.diag-note { margin: 2px 0 0; font-size: calc(11px * var(--fs-s, 1)); color: var(--wr-text-3); }
+.diag-sum { margin: 0 0 10px; font-size: calc(13px * var(--fs-m, 1)); font-weight: 600; color: var(--wr-text-1); }
+.diag-recent { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.diag-recent li { display: flex; align-items: baseline; gap: 7px; font-size: calc(12px * var(--fs-s, 1)); color: var(--wr-text-2); }
+.diag-recent b { flex: none; font-size: calc(11px * var(--fs-s, 1)); font-weight: 500; color: var(--wr-text-3); }
+.diag-recent small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diag-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.diag-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--wr-line);
+  border-radius: 999px;
+  background: var(--c-fff);
+  font-size: calc(12px * var(--fs-s, 1));
+  color: var(--wr-text-2);
+}
+.diag-toast { margin: 8px 0 0; font-size: calc(12px * var(--fs-s, 1)); color: var(--wr-accent); }
+
+/* R08 外观主题选择 */
+.settings-theme-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 12px;
+}
+.settings-theme-chip .settings-theme-swatch {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--wr-radius-pill);
+  border: 1px solid var(--wr-line-strong);
+  box-shadow: none;
+}
+
+.backup-critical { border-color: var(--c-f0cccc); background: var(--c-fdeceb); }
+.backup-critical .settings-note { color: var(--c-b4392f); font-weight: 600; }
+
+/* ============================================================
+   4.3.0 个人 Agent 设置树（Mika 设置同款：搜索、二级页、选项说明、胶囊外观）
+   ============================================================ */
+.agent-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  margin: 0 0 10px;
+  background: var(--wr-card);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px var(--c-rgba-20-22-26-0-04);
+  color: var(--wr-text-3);
+}
+.agent-search .settings-input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  font-size: calc(14px * var(--fs-m, 1));
+}
+.agent-search .settings-input:focus,
+.agent-search .settings-input:focus-visible { background: transparent; border-color: transparent; outline: none; }
+
+.agent-opt-hint { display: block; font-size: calc(12px * var(--fs-s, 1)); color: var(--wr-text-3); line-height: 1.45; }
+
+.settings-select { max-width: 200px; min-width: 108px; flex: 0 1 auto; }
+
+.agent-logo { width: 28px; height: 28px; border-radius: 7px; object-fit: cover; margin-right: 4px; }
+.agent-logo-preview { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; }
+
+.agent-accent-chip { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; min-width: 0; }
+.agent-accent-chip i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; border: 1px solid var(--wr-line-strong); }
+
+.agent-app-list { display: flex; flex-direction: column; gap: 2px; max-height: 250px; overflow: auto; margin-top: 4px; }
+.agent-app-item { display: flex; align-items: center; gap: 8px; padding: 7px 2px; font-size: calc(13px * var(--fs-m, 1)); color: var(--wr-text); }
+.agent-app-item small { margin-left: auto; color: var(--wr-text-3); font-size: calc(11px * var(--fs-s, 1)); }
+.agent-app-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 2px; font-size: calc(13px * var(--fs-m, 1)); color: var(--wr-text); }
+.agent-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: calc(12.5px * var(--fs-m, 1)); color: var(--wr-text-2); }
+.agent-checks label { display: inline-flex; align-items: center; gap: 5px; }
+.agent-env-row { display: flex; align-items: center; gap: 8px; font-size: calc(12.5px * var(--fs-m, 1)); }
+.agent-env-row code { font-family: inherit; font-weight: 600; }
+.agent-env-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wr-text-3); }
+
+.agent-details { padding: 0 16px; }
+.agent-details + .settings-row,
+.agent-details + .agent-details { border-top: 1px solid var(--wr-line); }
+.agent-details > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 13px 0;
+  font-size: calc(15px * var(--fs-l, 1));
+  font-weight: 500;
+  color: var(--wr-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.agent-details > summary::-webkit-details-marker { display: none; }
+.agent-details > summary::after { content: '›'; color: var(--wr-text-3); font-size: var(--wr-fs-title); line-height: 1; }
+.agent-details[open] > summary::after { transform: rotate(90deg); }
+.agent-details .np-muted { margin: 0 0 10px; }
+.agent-details .agent-app-list { padding-bottom: 10px; }
+
+/* 背景图皮肤：铺满整屏，内容浮在上面（只在个人 Agent 页生效） */
+.agent-skin {
+  position: fixed;
+  inset: -14px;
+  z-index: var(--z-0);
+  background-size: cover;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+.agent-skin-scrim { position: fixed; inset: 0; z-index: var(--z-1); pointer-events: none; }
+.agent-skin-content { position: relative; z-index: var(--z-2); }
+
+/* ============================================================
+   4.3.1 设置页去丑：信息行说明另起一行占满宽、下拉全宽、横向 tab 不折行
+   ============================================================ */
+.agent-info-row { gap: 4px; }
+.agent-info-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.agent-info-sub { display: block; font-size: calc(12.5px * var(--fs-m, 1)); line-height: 1.45; color: var(--wr-text-3); }
+.settings-select-block { width: 100%; max-width: none; min-width: 0; }
+.settings-page .np-row.agent-tabs-scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.agent-tabs-scroll::-webkit-scrollbar { display: none; }
+.agent-tabs-scroll .np-tab { flex: none; }
+
+/* 4.4.4 悬浮胶囊设置对齐 Mika：单选行 + 滑杆档位 + 页脚灰字说明 */
+.settings-radio-row { cursor: pointer; }
+.settings-radio-row:active { background: var(--c-fafafa); }
+.settings-radio {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--c-e3e6ea);
+  box-sizing: border-box;
+  position: relative;
+  transition: border-color 0.16s ease;
+}
+.settings-radio.on { border-color: var(--wr-accent); }
+.settings-radio.on::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--wr-accent);
+}
+.settings-step-range { width: 100%; margin: 0; }
+.agent-settings-footnote {
+  margin: 2px 4px 14px;
+  font-size: calc(12.5px * var(--fs-m, 1));
+  line-height: 1.5;
+  color: var(--wr-text-3);
+}

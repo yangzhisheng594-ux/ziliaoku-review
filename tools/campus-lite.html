@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>华农 · 轻量精模试点（6 栋 Draco）</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #9db6cf; font-family: "Microsoft YaHei", sans-serif; }
+    #title { position: fixed; left: 16px; top: 14px; padding: 8px 14px; border-radius: 10px; background: rgba(16,24,36,.62); color: #fff; font-size: 13px; line-height: 1.5; pointer-events: none; }
+    #err { position: fixed; left: 16px; bottom: 16px; color: #7a1010; font: 12px monospace; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <div id="title">加载中…</div>
+  <div id="err"></div>
+  <!-- 独立静态页：不依赖 vite，靠 importmap 直接吃 node_modules 里的 three -->
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+  <script type="module">
+    import * as THREE from 'three'
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
+    const err = document.getElementById('err')
+    const renderer = new THREE.WebGLRenderer({ antialias: true })
+    renderer.setSize(innerWidth, innerHeight); renderer.setPixelRatio(1)
+    document.body.appendChild(renderer.domElement)
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9db6cf)
+    const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.5, 5000)
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.enableDamping = true
+    scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x5d6a55, 0.9))
+    const sun = new THREE.DirectionalLight(0xfff2dd, 2.6); sun.position.set(-120, 260, 180); scene.add(sun)
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshStandardMaterial({ color: 0x8a9a7c, roughness: 1 }))
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -0.2; scene.add(ground)
+    const draco = new DRACOLoader(); draco.setDecoderPath('/output/campus-lite/draco/')
+    const loader = new GLTFLoader(); loader.setDRACOLoader(draco)
+    loader.load('/output/campus-lite/campus-lite.glb', (gltf) => {
+      const model = gltf.scene; scene.add(model)
+      let meshes = 0, tris = 0; const box = new THREE.Box3().setFromObject(model)
+      model.traverse(o => { if (o.isMesh) { meshes += 1; tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; const ud = o.userData || {}; if (ud.cat === 'glass' && o.material) o.material.envMapIntensity = 1.5 } })
+      const c = box.getCenter(new THREE.Vector3()); const s = box.getSize(new THREE.Vector3())
+      controls.target.copy(c); camera.position.set(c.x - s.x * 0.9, c.y + 220, c.z + 330); controls.update()
+      const info = { meshes, tris, size: [Math.round(s.x), Math.round(s.y), Math.round(s.z)] }
+      document.getElementById('title').textContent = `华农 · 轻量精模试点 6 栋 · ${meshes} mesh · ${tris} 三角 · Draco 23.4KB · 包围盒 ${info.size.join('×')}m`
+      window.__zlkLite = { info, cam: (x, y, z, tx, ty, tz) => { camera.position.set(x, y, z); controls.target.set(tx, ty, tz); controls.update() }, center: [c.x, c.y, c.z] }
+      window.__ready = true
+    }, undefined, (e) => { err.textContent = 'GLB load fail: ' + (e && e.message ? e.message : e) })
+    renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera) })
+    addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight) })
+  </script>
+</body>
+</html>
