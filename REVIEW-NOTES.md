@@ -1,11 +1,11 @@
 # 代码审查说明（给 Claude）
 
-本仓库是资料哭 Android 端 Personal Agent 链路在 2026-12-26 的完整代码快照（版本 **4.4.21**，含 4.4.15–4.4.21 修复）。网关 API Key 已替换为 REDACTED_FOR_REVIEW。
+本仓库是资料哭 Android 端 Personal Agent 链路在 2026-12-26 的完整代码快照（版本 **4.4.26**，含 4.4.15–4.4.26 修复）。网关令牌/旧 API Key/签名口令均已替换为 REDACTED_FOR_REVIEW。
 
 ## 链路
-手机(OkHttp) → 家里 Windows 电脑网关（7777）→ Basalt 引擎（18080）→ Qwen4-35B-A3B，单 slot，冷启动 28–33 秒。
+手机(OkHttp / HttpURLConnection) → 家里 Windows 电脑网关（7777）→ Basalt 引擎（18080）→ Qwen4-35B-A3B，单 slot，冷启动 28–33 秒。
 
-三个入口（同一网关）：
+三个入口（同一网关，局域网地址构建期可配 `VITE_ZLK_GATEWAY_LAN`，缺省如下）：
 - 公网 https://aijiayouzhan.com（cloudflared 到 127.0.0.1:7777）
 - 局域网 http://192.168.1.101:7777
 - 本机 http://127.0.0.1:7777（手机上的 127.0.0.1 是手机自己）
@@ -13,12 +13,17 @@
 ## 重点文件
 - src/lib/agent/agentLoop.ts
 - src/lib/agent/modelClient.ts
+- src/lib/agent/agentError.ts（4.4.25：结构化错误）
+- src/lib/agent/localGateway.ts（网关入口表 / 令牌常量，已脱敏）
+- src/lib/agent/tools.ts（4.4.26：按意图裁工具 TOOL_INTENT_GROUPS / openAiToolSpecsForText）
+- src/lib/agent/turnRecovery.ts、src/lib/agent/sseChat.ts
 - src/lib/classAi.ts
 - src/lib/floatingBall.ts
-- src/FloatingBallWindow.tsx
+- src/FloatingBallWindow.tsx（4.4.26：失败气泡「重新取结果」按钮）
 - src-tauri/gen/android/app/src/main/java/com/ziliaoku/app/AiBridge.kt
+- src-tauri/gen/android/app/src/main/java/com/ziliaoku/app/gateway/GatewayTransport.kt（4.4.25：唯一传输层）
 - src-tauri/gen/android/app/src/main/java/com/ziliaoku/app/floating/FloatingBallLogic.kt
-- src-tauri/gen/android/app/src/main/java/com/ziliaoku/app/floating/FloatingBallService.kt
+- src-tauri/gen/android/app/src/main/java/com/ziliaoku/app/floating/FloatingBallService.kt（4.4.26：原生卡停止入口）
 
 ## 实测症状
 - 同 WiFi 下发一句话：电脑端存档 status=done、elapsed=1.77s；手机端同时显示「还在等电脑上的模型回话… 已等 75 秒」，没出字。
@@ -71,3 +76,20 @@
 2. 取消发生在「已拿到响应头、未出字」时，本轮已加 break；但 WebView 侧 `signal.aborted` 与原生 token 是两套状态，是否应合并成一条取消链？
 3. 原生悬浮卡（FloatingBallService）没有用户取消入口，是否必须补？
 4. 上下文每次带 21 条历史 + 25 个 tools（约 15KB），冷启动 prefill 8s；是否该做历史裁剪/工具按需下发？
+
+## 4.4.22–4.4.26 已改（对上表疑点的回应；审查时请判断是否根治）
+
+| 版本 | 改动 | 对应问题 |
+| --- | --- | --- |
+| 4.4.22 | 换入口只在「连接阶段失败（请求肯定没送到）」才重发；失败后凭 turnId 去 `/agent/turn/<id>` 自动取回已算完的结果；停止链路改原生 token | 重复 POST 占单 slot、回包丢了要重问 |
+| 4.4.23 | 去掉发消息前探活，配置入口直发（原生候选 局域网 → 公网，仅连接失败才换）；agentLoop 阶段提示；停后旧增量不串新气泡 | 同 Wi-Fi 却锁死公网 |
+| 4.4.24 | Android 17 根因：`ACCESS_LOCAL_NETWORK` 运行时权限，启动时弹授权框 | 局域网 1.5s 超时被系统拦 |
+| 4.4.25 | ① 网关令牌体系：tokens.json 每令牌 rpm/enabled 热重载，模型接口只认令牌，旧 Key 只留面板并吊销，401 结构化 `error.code`，429+`Retry-After`；客户端令牌构建期注入（不入库，已脱敏）② 结构化错误 `agentError.ts`（kind/http/entry/phase/delivered/retryable）+ 气泡 status/source/errorKind/turnId + 原生 `__zlkAiError` ③ `GatewayTransport.kt` 唯一传输层（AiBridge 与 FloatingBallService 共用）④ callId 幂等+取消：`X-Zlk-Call`、`calls/<id>.json`（done 回放 `zlk_replay`、running 409 `call_running`、cancelled 409 `call_cancelled`、error 502 `call_failed`）、`GET /agent/call/<id>`、`POST /agent/cancel/<callId>` ⑤ systemPrompt 日期改本地（原 UTC 差一天） | 上轮审查 P1-7/P1-8/P2 合并/幂等取消 |
+| 4.4.26 | ① 失败气泡「重新取结果」按钮（`retryTurnResult`：done 换答案并补历史 / error / incomplete / pending / missing 各有提示）② 原生悬浮卡停止入口：发送键蓝↑↔红■，点了断连 + `POST /agent/cancel/<callId>`，`cardTurnSeq` 丢弃迟到回包 ③ 按意图裁工具：`TOOL_INTENT_GROUPS` 8 组，`openAiToolSpecsForText(userText)`，没命中回全量 25 个 ④ 去写死 IP：`VITE_ZLK_GATEWAY_LAN` / `BuildConfig.ZLK_GATEWAY_LAN`，任意 `http://主机:7777` 认作局域网并给公网兜底 ⑤ 网关（不在本仓库）：并发上限 `ZLK_INFLIGHT_MAX`（缺省 8）超限 503 `gateway_busy`+`Retry-After`，流式 `: zlk-queue ahead=N` 播报排队位次，`POST /agent/turn/<id>/cancel` 取消别名（`_call_start` 记 turn，别名按 turn 扫 calls/） | 上轮遗留 4 问 + 上轮审查 P2-③/⑤/⑥ |
+
+仍存在、请重点判断的疑点（4.4.26 之后）：
+1. 内置令牌仍在 APK 的 BuildConfig（构建期从 `.env.local` 注入，仓库里是 REDACTED）；换发/吊销目前要重打包或改 tokens.json，没做「设备配对下发」协议 —— 是否值得做，还是接受现状？
+2. 历史仍每次带 21 条（未做历史裁剪），4.4.26 只裁了 tools（没命中意图时仍回全量 25 个）—— 是否该继续做历史摘要/裁剪？
+3. 原生卡停止只保证本端立刻落「已停止。」+ 后台发 cancel；没等服务端回执（网络慢时可能只是本地停了）。
+4. 网关「排队位次」按同时在飞请求数估算（模型单 slot 的内部队列网关看不到），上限 8 是拍脑袋值 —— 是否合理？
+5. `network_security_config.xml` 明文白名单仍写死 192.168.1.101（Android 不支持 IP 段通配）；换局域网 IP 时要手动加该 IP。

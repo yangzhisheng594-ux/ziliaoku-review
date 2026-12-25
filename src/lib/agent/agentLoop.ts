@@ -7,9 +7,10 @@
  * - 长期记忆透明：返回 usedMemoryIds（本轮检索参考到的）与 wroteMemories（本轮新写入的），UI 明示「本轮记住 / 参考了哪条记忆」。
  */
 import { ApprovalGate, type ApprovalDecision, type ApprovalRequest, type ToolRisk } from './approvalGate'
+import { AgentError, type AgentErrorKind } from './agentError'
 import { foldMessages, isContextOverflowError, planOverflowRetry, ToolLoopGuard, type ChatMessage, type ToolCall } from './contextCompactor'
 import type { ModelRequestFn } from './modelClient'
-import { AGENT_TOOLS, executeAgentTool, getAgentTool, openAiToolSpecs, type ToolContext, type ToolRunOutcome } from './tools'
+import { AGENT_TOOLS, executeAgentTool, getAgentTool, openAiToolSpecsForText, type ToolContext, type ToolRunOutcome } from './tools'
 import { MemoryError, type MemoryStore } from './memoryStore'
 import { ymdFromLocalDate, ymdToLocalDate } from './deadlineRadar'
 import { trace } from './zlkTrace'
@@ -32,6 +33,8 @@ export type AgentTurnResult = {
   wroteMemories: { id: string; content: string }[]
   newMessages: ChatMessage[]
   errorMessage?: string
+  /** 4.4.25：stopReason=error 时的结构化错误类型（界面/历史消息按它区分失败原因）。 */
+  errorKind?: AgentErrorKind
 }
 
 export type RunAgentTurnParams = {
@@ -49,6 +52,8 @@ export type RunAgentTurnParams = {
   onEvent?: (event: AgentEvent) => void
   maxSteps?: number
   signal?: AbortSignal
+  /** 4.4.25 P0-2：这一轮的存档 id；每次模型调用另带 callId=`${turnId}-s${步数}`（X-Zlk-Call，网关按它幂等/取消）。 */
+  turnId?: string
 }
 
 const MAX_TOOL_RESULT_CHARS = 6000
@@ -185,23 +190,29 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     } catch { /* 召回失败不阻塞对话 */ }
   }
 
-  const systemPrompt = `${AGENT_SYSTEM_PROMPT}${params.systemPromptExtra ? `\n\n${params.systemPromptExtra}` : ''}${params.skillsPrompt ? `\n\n${params.skillsPrompt}` : ''}${recalledMemoryBlock}\n\n今天日期：${params.ctx.now().toISOString().slice(0, 10)}（以本地工具返回时间为准）`
+  // 4.4.25 P2-②：按本地年月日出日期（以前 toISOString 是 UTC，北京时间 0–8 点会算成昨天）
+  const systemPrompt = `${AGENT_SYSTEM_PROMPT}${params.systemPromptExtra ? `\n\n${params.systemPromptExtra}` : ''}${params.skillsPrompt ? `\n\n${params.skillsPrompt}` : ''}${recalledMemoryBlock}\n\n今天日期：${ymdFromLocalDate(params.ctx.now())}（以本地工具返回时间为准）`
   const messages: ChatMessage[] = [...params.history, { role: 'user', content: params.userText }]
   const baseMessages: ChatMessage[] = [{ role: 'system', content: systemPrompt }, ...messages]
+  // 4.4.26 P2-③：按这句话的意图裁工具（一组都没命中就回全量 25 个）
+  const toolSpecs = openAiToolSpecsForText(params.userText)
 
   let compactionState = { aggressive: false, lastFolded: 0, lastAggressive: false }
   let overflowRetried = false
   let loopGuardTriggered = false
 
-  const finish = async (reason: AgentStopReason, replyText: string, steps: number, errorMessage?: string): Promise<AgentTurnResult> => ({
+  const finish = async (reason: AgentStopReason, replyText: string, steps: number, errorMessage?: string, errorKind?: AgentErrorKind): Promise<AgentTurnResult> => ({
     replyText, stopReason: reason, steps, toolTrace, usedMemoryIds: [...new Set(usedMemoryIds)], wroteMemories,
-    newMessages: messages.slice(params.history.length), errorMessage,
+    newMessages: messages.slice(params.history.length), errorMessage, ...(errorKind ? { errorKind } : {}),
   })
 
+  /** 4.4.25 P0-2：整轮共用一个 turnId，每次模型调用各自一个 callId（turnId-步数），网关按它幂等/取消。 */
+  const stepCallId = (suffix: string) => (params.turnId ? `${params.turnId}-${suffix}` : undefined)
+
   /** 模型报错时先判断能否折叠重发一次（学 Mika CompactionPolicy 超长重发策略）。 */
-  const requestWithOverflowRetry = async (currentBase: ChatMessage[], tools?: unknown[], toolChoice?: 'auto' | 'none') => {
+  const requestWithOverflowRetry = async (currentBase: ChatMessage[], tools?: unknown[], toolChoice?: 'auto' | 'none', callId?: string) => {
     try {
-      return await params.requestModel(currentBase, tools, { toolChoice: toolChoice || (tools?.length ? 'auto' : 'none'), signal: params.signal })
+      return await params.requestModel(currentBase, tools, { toolChoice: toolChoice || (tools?.length ? 'auto' : 'none'), signal: params.signal, callId })
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error)
       if (!overflowRetried && (isContextOverflowError(text))) {
@@ -210,7 +221,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         if (plan.retry) {
           overflowRetried = true
           params.onEvent?.({ type: 'notice', text: '模型上下文超长，已自动折叠旧工具结果并重发一次' })
-          return await params.requestModel(plan.retry, tools, { toolChoice: toolChoice || (tools?.length ? 'auto' : 'none'), signal: params.signal })
+          return await params.requestModel(plan.retry, tools, { toolChoice: toolChoice || (tools?.length ? 'auto' : 'none'), signal: params.signal, callId })
         }
       }
       throw error
@@ -223,13 +234,14 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       const reply = await requestWithOverflowRetry([
         ...folded,
         { role: 'user', content: '请基于以上已经拿到的信息，现在直接用中文给出最终答复，不要再调用任何工具。' },
-      ], undefined, 'none')
+      ], undefined, 'none', stepCallId(`c${steps}`))
       const text = reply.content.trim() || fallbackText
       const lastAssistant: ChatMessage = { role: 'assistant', content: text }
       messages.push(lastAssistant)
       return finish(reason, text, steps)
     } catch (error) {
-      return finish(reason, fallbackText || '步数用尽了，没能整理出总结。你可以换个更小的任务再试。', steps, error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : String(error)
+      return finish(reason, fallbackText || '步数用尽了，没能整理出总结。你可以换个更小的任务再试。', steps, message)
     }
   }
 
@@ -241,7 +253,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
 
       // 每次组装请求前用折叠视图（保留 system + 最近 10 条原样，折叠更早的大段 tool 输出）
       const foldedMessages = foldMessages(baseMessages.slice(0, 1).concat(messages), { aggressive: false }).messages
-      const reply = await requestWithOverflowRetry(foldedMessages, openAiToolSpecs(), 'auto')
+      const reply = await requestWithOverflowRetry(foldedMessages, toolSpecs, 'auto', stepCallId(`s${step}`))
 
       if (!params.gate.isEpochValid(epoch) || params.signal?.aborted) {
         return finish('cancelled', '已取消本次任务，未执行的操作都停了。', step - 1)
@@ -373,7 +385,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     return await closeout(maxSteps, `已执行 ${maxSteps} 步工具调用，先停在这里避免继续绕圈。已完成的操作见下方工具记录。`)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    return finish('error', `这一轮没能完成：${message}`, messages.length, message)
+    const kind = error instanceof AgentError ? error.kind : undefined
+    return finish('error', `这一轮没能完成：${message}`, messages.length, message, kind)
   }
 }
 

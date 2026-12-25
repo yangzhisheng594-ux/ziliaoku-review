@@ -139,7 +139,7 @@ $staging = Join-Path $stagingDir "资料哭-$version-android-arm64.apk"
 & "$bt\zipalign.exe" -P 16 -f 4 $unsigned $aligned
 if ($LASTEXITCODE -ne 0) { throw 'zipalign 失败' }
 & "$bt\apksigner.bat" sign --ks 'keys\ziliaoku-release.jks' --ks-key-alias ziliaoku `
-  --ks-pass pass:ziliaoku2026 --key-pass pass:ziliaoku2026 --out $staging $aligned
+  --ks-pass pass:REDACTED_FOR_REVIEW --key-pass pass:REDACTED_FOR_REVIEW --out $staging $aligned
 if ($LASTEXITCODE -ne 0) { throw '签名失败' }
 Remove-Item $aligned -Force -ErrorAction SilentlyContinue
 

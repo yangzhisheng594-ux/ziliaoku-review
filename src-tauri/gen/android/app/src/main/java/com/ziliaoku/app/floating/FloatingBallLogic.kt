@@ -1,5 +1,7 @@
 package com.ziliaoku.app.floating
 
+import com.ziliaoku.app.BuildConfig
+
 /**
  * 4.0 悬浮球 Agent 纯逻辑（不依赖 Android 框架，可跑 JVM 单测）：
  * - 皮肤归一化（mika 灵动胶囊 / pocket 头像悬浮球）
@@ -139,29 +141,38 @@ object FloatingBallLogic {
   }
 
   /**
-   * 本机网关三个入口（家里局域网 / 公网隧道 / 回环）同一套 Key；主入口连不上时按顺序换下一个。
+   * 本机网关两个入口（家里局域网 / 公网隧道）同一套 Key；主入口连不上时按顺序换下一个。
    * 4.4.21：局域网排第一。公网隧道实测会给请求排队（真机 00:13:04 那轮 52 秒还没到网关），
    * 在家却先绕公网等于自找「一直转圈」；离开 Wi-Fi 时局域网 1.5 秒就连不上，代价很小。
+   * 4.4.23：去掉 127.0.0.1 候选——在手机上是手机自己，只会白等 1.5 秒再报「本机超时」。
    */
-  fun gatewayCandidates(url: String): List<String> {
-    val bases = listOf("http://192.168.1.101:7777", "https://aijiayouzhan.com", "http://127.0.0.1:7777")
+  fun gatewayCandidates(url: String, lanBase: String = BuildConfig.ZLK_GATEWAY_LAN): List<String> {
     val u = url.trim()
+    val lan = lanBase.trim().trimEnd('/').removeSuffix("/v1").lowercase().ifEmpty { "http://192.168.1.101:7777" }
+    val bases = listOf(lan, "https://aijiayouzhan.com")
     for (base in bases) {
-      if (u.startsWith("$base/")) {
+      if (u.lowercase().startsWith("$base/")) {
         val rest = u.substring(base.length)
         return listOf(u) + bases.filter { it != base }.map { it + rest }
       }
     }
+    // 4.4.26 P2-⑤：配置里填的局域网地址不是默认 IP —— 只要是 http://主机:7777 也自动给公网兜底
+    val m = Regex("^(https?://[A-Za-z0-9.-]+:7777)(/.*)?$", RegexOption.IGNORE_CASE).matchEntire(u)
+    if (m != null && !m.groupValues[1].lowercase().contains("127.0.0.1")) {
+      return listOf(u, "https://aijiayouzhan.com" + m.groupValues[2])
+    }
     return listOf(u)
   }
 
-  /** 本机网关入口的人话名字；不是这三个入口的一律叫「接口」。 */
-  fun gatewayLabel(url: String): String {
+  /** 本机网关入口的人话名字；不是网关入口的一律叫「接口」。4.4.26：局域网按任意 http://主机:7777 认。 */
+  fun gatewayLabel(url: String, lanBase: String = BuildConfig.ZLK_GATEWAY_LAN): String {
     val u = url.trim().lowercase()
+    val lan = lanBase.trim().trimEnd('/').removeSuffix("/v1").lowercase().ifEmpty { "http://192.168.1.101:7777" }
     return when {
       u.startsWith("https://aijiayouzhan.com/") -> "公网隧道"
-      u.startsWith("http://192.168.1.101:7777/") -> "局域网"
       u.startsWith("http://127.0.0.1:7777/") -> "本机"
+      u.startsWith("$lan/") -> "局域网"
+      Regex("^http://[a-z0-9.-]+:7777(/|$)").containsMatchIn(u) -> "局域网"
       else -> "接口"
     }
   }
@@ -181,6 +192,19 @@ object FloatingBallLogic {
 
   /** 这一路的返回算不算失败：sendRequest 用 "ERR:…" 表达 HTTP 层失败，不能当成功直接 break。 */
   fun isEntryFailure(text: String): Boolean = text.startsWith("ERR:")
+
+  /** 4.4.22 P0-1：连接阶段就失败（DNS 失败/拒绝连接/连接超时）——请求肯定没送到，才允许换下一个入口重发。 */
+  class GatewayNotDelivered(cause: Throwable) : Exception(cause)
+
+  /** 4.4.22 P0-1：一次入口尝试的结局。 */
+  enum class GatewayAttempt { OK, HTTP_RESPONSE, CONNECT_FAILED, FAILED_AFTER_SEND }
+
+  /**
+   * 4.4.22 P0-1：网关换入口规则 —— 只有连接阶段失败（请求肯定没送到）才换下一个入口；
+   * 收到 HTTP 响应（哪怕 4xx/5xx）或连上之后才失败（等头超时/读超时/断流）都不重发，
+   * 免得单 slot 被同一个问题的多个 POST 排队占满（以前一次提问最多 3×3=9 个 POST）。
+   */
+  fun gatewayNextEntryAllowed(attempt: GatewayAttempt): Boolean = attempt == GatewayAttempt.CONNECT_FAILED
 
   /** 网络异常 → 一句人话原因（给「没连上」文案用；异常类名另写日志）。 */
   fun errorBrief(error: Throwable?): String = when (error) {
@@ -218,13 +242,18 @@ object FloatingBallLogic {
     return "t" + java.lang.Long.toString(now, 36) + tail
   }
 
-  /** P3：SSE 一行 → data 负载；非 data 行、空负载、[DONE] 都返回 null。 */
-  fun ssePayload(line: String): String? {
+  /** P3：SSE 一行 → data 负载原文（含 [DONE]，只做去空白）；不是 data 行或空负载返回 null。 */
+  fun sseDataPayload(line: String): String? {
     val t = line.trim()
     if (!t.startsWith("data:")) return null
     val payload = t.substring(5).trim()
-    if (payload.isEmpty() || payload == "[DONE]") return null
-    return payload
+    return payload.ifEmpty { null }
+  }
+
+  /** P3：SSE 一行 → data 负载；非 data 行、空负载、[DONE] 都返回 null。 */
+  fun ssePayload(line: String): String? {
+    val payload = sseDataPayload(line) ?: return null
+    return if (payload == "[DONE]") null else payload
   }
 
   /** P3：从一条 SSE data 负载里取正文增量（choices[0].delta.content）；手写解析，不依赖 org.json。 */
@@ -325,27 +354,29 @@ object FloatingBallLogic {
     afterFirstMs: Long = 15_000L,
     now: () -> Long = { System.nanoTime() / 1_000_000 },
     onLine: ((String) -> Unit)? = null,
+    watch: SseWatch? = null,
   ): SseReadResult {
     val started = now()
-    val watch = SseWatch(beforeFirstMs, afterFirstMs, now)
+    // 4.4.22：调用方可传入同一个 watch，用独立线程在看门狗超时时 disconnect()，真正打断阻塞的 readLine()
+    val w = watch ?: SseWatch(beforeFirstMs, afterFirstMs, now)
     var chunks = 0
     var chars = 0
     var sawDone = false
     while (true) {
       val line = readLine() ?: break
       onLine?.invoke(line)
-      val trimmed = line.trim()
-      if (trimmed == "data: [DONE]") { sawDone = true; break }
-      if (trimmed.contains("zlk-ready")) watch.onData()
-      val payload = ssePayload(line)
-      if (payload == null) {
-        if (watch.overLimit()) throw java.net.SocketTimeoutException("SSE 停住 ${watch.idleMs() / 1000} 秒没有新内容（只收到保活）")
+      // 4.4.22：终止标记统一按 data 负载判断，兼容 `data:[DONE]`、`data:   [DONE]`、CRLF
+      val raw = sseDataPayload(line)
+      if (raw == "[DONE]") { sawDone = true; break }
+      if (line.contains("zlk-ready")) w.onData()
+      if (raw == null) {
+        if (w.overLimit()) throw java.net.SocketTimeoutException("SSE 停住 ${w.idleMs() / 1000} 秒没有新内容（只收到保活）")
         continue
       }
-      watch.onData()
+      w.onData()
       chunks++
-      chars += payload.length
-      onPayload(payload)
+      chars += raw.length
+      onPayload(raw)
     }
     return SseReadResult(chunks, chars, sawDone, now() - started)
   }

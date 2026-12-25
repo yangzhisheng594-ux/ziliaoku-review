@@ -235,15 +235,49 @@ class FloatingBallLogicTest {
     assertTrue(result.sawDone)
   }
 
+  @Test fun readSseRecognizesDoneWithoutSpaceOrWithExtraSpaces() {
+    // 4.4.22：终止标记按 data 负载判断，`data:[DONE]`、`data:   [DONE]`、带 \r 都必须认出来。
+    // 以前只比对整行 "data: [DONE]"，无空格写法会被当保活，最后只能干等到读超时。
+    for (doneLine in listOf("data:[DONE]", "data:    [DONE]", "data: [DONE]\r")) {
+      val lines = ArrayDeque(listOf(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"甲\"}}]}",
+        doneLine,
+      ))
+      var t = 0L
+      val result = FloatingBallLogic.readSse(
+        readLine = { t += 1_000; if (lines.isEmpty()) null else lines.removeFirst() },
+        onPayload = { },
+        now = { t },
+      )
+      assertTrue("没认出终止标记：$doneLine", result.sawDone)
+      assertEquals(1, result.chunks)
+    }
+    // [DONE] 不应被当成正文增量
+    assertNull(FloatingBallLogic.ssePayload("data:[DONE]"))
+    assertEquals("[DONE]", FloatingBallLogic.sseDataPayload("data:[DONE]"))
+  }
+
+  @Test fun readSseWatchCanBeSharedWithOutsideGuard() {
+    // 4.4.22：readLine 阻塞时循环里的 overLimit 检查不到；外部看门狗线程共用同一个 SseWatch 才能判停。
+    var t = 0L
+    val watch = FloatingBallLogic.SseWatch(beforeFirstMs = 30_000, afterFirstMs = 15_000, now = { t })
+    t = 31_000
+    assertTrue(watch.overLimit())
+    watch.onData()
+    assertFalse(watch.overLimit())
+    t = 31_000 + 16_000
+    assertTrue(watch.overLimit())
+  }
+
   @Test fun gatewayCandidatesTryLanBeforeTunnel() {
     // 4.4.21：真机抓到公网隧道会给请求排队（52 秒还没送到网关）。手机已经选局域网时，
-    // 换路顺序必须是 局域网 → 公网 → 回环，不能把公网插在局域网前面。
+    // 换路顺序必须是 局域网 → 公网，不能把公网插在局域网前面。
+    // 4.4.23：去掉 127.0.0.1 回环候选（手机上它是手机自己，白等 1.5 秒）。
     val list = FloatingBallLogic.gatewayCandidates("http://192.168.1.101:7777/v1/chat/completions")
     assertEquals(
       listOf(
         "http://192.168.1.101:7777/v1/chat/completions",
         "https://aijiayouzhan.com/v1/chat/completions",
-        "http://127.0.0.1:7777/v1/chat/completions",
       ),
       list,
     )
@@ -252,5 +286,41 @@ class FloatingBallLogicTest {
   @Test fun headerWaitIsTwentySeconds() {
     // 等响应头不能吃 120 秒冷启动预算：隧道排队时要在 20 秒内换路，用户不用干等两分钟。
     assertEquals(20_000, FloatingBallLogic.HEADER_WAIT_MS)
+  }
+
+  @Test fun gatewayOnlyFallsBackWhenRequestNeverSent() {
+    // 4.4.22 P0-1：只有连接阶段失败（请求肯定没送到）才换下一个入口；
+    // 收到 HTTP 响应（4xx/5xx）或连上之后才失败（等头超时/读超时/断流）都不重发，免得单 slot 被重复 POST 占满。
+    assertTrue(FloatingBallLogic.gatewayNextEntryAllowed(FloatingBallLogic.GatewayAttempt.CONNECT_FAILED))
+    assertFalse(FloatingBallLogic.gatewayNextEntryAllowed(FloatingBallLogic.GatewayAttempt.HTTP_RESPONSE))
+    assertFalse(FloatingBallLogic.gatewayNextEntryAllowed(FloatingBallLogic.GatewayAttempt.FAILED_AFTER_SEND))
+    assertFalse(FloatingBallLogic.gatewayNextEntryAllowed(FloatingBallLogic.GatewayAttempt.OK))
+    val wrapped = FloatingBallLogic.GatewayNotDelivered(java.net.ConnectException("Connection refused"))
+    assertEquals("连不上", FloatingBallLogic.errorBrief(wrapped.cause))
+    assertEquals("超时", FloatingBallLogic.errorBrief(FloatingBallLogic.GatewayNotDelivered(java.net.SocketTimeoutException("connect timed out")).cause))
+  }
+
+  @Test fun gatewayLanAddressIsConfigurableNotHardcoded() {
+    // 4.4.26 P2-⑤：家里电脑换了 IP 只改 .env.local 的 VITE_ZLK_GATEWAY_LAN，代码不用动
+    val url = "http://192.168.2.50:7777/v1/chat/completions"
+    assertEquals(
+      listOf(url, "https://aijiayouzhan.com/v1/chat/completions"),
+      FloatingBallLogic.gatewayCandidates(url, lanBase = "http://192.168.2.50:7777"),
+    )
+    assertEquals("局域网", FloatingBallLogic.gatewayLabel(url, lanBase = "http://192.168.2.50:7777"))
+    // 不在配置里的任意 http://主机:7777 也照样认成局域网网关，并给公网兜底
+    val other = "http://10.0.0.8:7777/v1/chat/completions"
+    assertEquals(
+      listOf(other, "https://aijiayouzhan.com/v1/chat/completions"),
+      FloatingBallLogic.gatewayCandidates(other, lanBase = "http://192.168.2.50:7777"),
+    )
+    assertEquals("局域网", FloatingBallLogic.gatewayLabel(other, lanBase = "http://192.168.2.50:7777"))
+    // 别的服务（不是 7777 端口）仍然是「接口」，不乱加兜底入口
+    val deepseek = "https://api.deepseek.com/v1/chat/completions"
+    assertEquals(listOf(deepseek), FloatingBallLogic.gatewayCandidates(deepseek, lanBase = "http://192.168.2.50:7777"))
+    assertEquals("接口", FloatingBallLogic.gatewayLabel(deepseek, lanBase = "http://192.168.2.50:7777"))
+    // 公网隧道入口仍然排第二，本机回环仍叫「本机」
+    assertEquals("公网隧道", FloatingBallLogic.gatewayLabel("https://aijiayouzhan.com/v1/chat/completions"))
+    assertEquals("本机", FloatingBallLogic.gatewayLabel("http://127.0.0.1:7777/v1/chat/completions"))
   }
 }

@@ -9,13 +9,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Maximize2, Minimize2, Send, Square, X } from 'lucide-react'
-import { fetchTurnRecord, pickGatewayEndpointForDevice, readClassAiConfig, writeClassAiConfig } from './lib/classAi'
+import { cancelGatewayCall, fetchTurnRecord, readClassAiConfig } from './lib/classAi'
 import { ApprovalGate, type ApprovalDecision, type ApprovalRequest } from './lib/agent/approvalGate'
+import { toAgentError } from './lib/agent/agentError'
 import { runAgentTurn, tryLocalShortcut } from './lib/agent/agentLoop'
 import { createModelRequester, type ModelRequestFn } from './lib/agent/modelClient'
 import { errorDetail, trace } from './lib/agent/zlkTrace'
 import { isLocalGatewayEndpoint } from './lib/agent/localGateway'
-import { clearPendingTurn, interpretTurnRecord, loadPendingTurn, newTurnId, savePendingTurn } from './lib/agent/turnRecovery'
+import { clearPendingTurn, interpretTurnRecord, loadPendingTurn, newTurnId, recoverTurnResult, savePendingTurn } from './lib/agent/turnRecovery'
 import { getSharedMemoryStore, loadAgentSettings, loadAgentPersona, buildToolContext } from './lib/agent/localAgentData'
 import { buildAgentPersonaLayer } from './lib/agent/persona'
 import { readCloudSettings, readCloudToken } from './lib/cloud/cloudClient'
@@ -30,11 +31,29 @@ import { buildSkillsPrompt, loadMikaSettings } from './lib/agent/mikaSettings'
 import { currentWindowLabel } from './lib/subtitleBridge'
 import { MarkdownText } from './components/MarkdownText'
 
+/** 4.4.25：assistant 消息的结构化状态（ChatGPT 审查项：complete | failed | cancelled）；旧记录没有 status，按文案兜底。 */
+export type FloatMsgStatus = 'complete' | 'failed' | 'cancelled'
+/** 4.4.25：这条回复从哪来（本地快捷 / 本机网关电脑上的模型 / 云端中转 / 其它自填模型）。 */
+export type FloatMsgSource = 'local' | 'gateway' | 'cloud' | 'model'
+
 type FloatMsg = {
   id: string
   role: 'user' | 'assistant'
   text: string
+  status?: FloatMsgStatus
+  source?: FloatMsgSource
+  /** status=failed 时的结构化错误类型（AgentError.kind），界面按它区分原因 */
+  errorKind?: string
+  /** 这一轮在电脑端网关的存档 id（失败气泡 / 排查用） */
+  turnId?: string
   tools?: { name: string; ok: boolean }[]
+}
+
+/** 失败/取消的 assistant 气泡不能进模型历史，否则模型会照着复读（之前手机就是这么把「没连上」学坏的）。 */
+function isFailedFloatMsg(m: FloatMsg): boolean {
+  if (m.role !== 'assistant') return false
+  if (m.status) return m.status !== 'complete'
+  return isFailedReplyText(m.text)
 }
 
 const FLOAT_CHAT_KEY = 'zlk.floatball.chat.v1'
@@ -83,10 +102,20 @@ function normalizeFloatMsgs(arr: unknown): FloatMsg[] {
       && typeof (item as FloatMsg).text === 'string')
     .map((item, index) => {
       const row = item as FloatMsg
+      const status = row.status === 'complete' || row.status === 'failed' || row.status === 'cancelled' ? row.status : undefined
+      const source = row.source === 'local' || row.source === 'gateway' || row.source === 'cloud' || row.source === 'model' ? row.source : undefined
+      const tools = Array.isArray(row.tools)
+        ? row.tools.filter(t => t && typeof t === 'object' && typeof t.name === 'string').map(t => ({ name: t.name, ok: Boolean(t.ok) }))
+        : undefined
       return {
         id: typeof row.id === 'string' && row.id ? row.id : `m-${Date.now()}-${index}`,
         role: row.role,
         text: row.text,
+        ...(status ? { status } : {}),
+        ...(source ? { source } : {}),
+        ...(typeof row.errorKind === 'string' && row.errorKind ? { errorKind: row.errorKind } : {}),
+        ...(typeof row.turnId === 'string' && row.turnId ? { turnId: row.turnId } : {}),
+        ...(tools && tools.length ? { tools } : {}),
       }
     })
     .slice(-FLOAT_CHAT_MAX)
@@ -112,7 +141,7 @@ function loadFloatHistory(): ChatMessage[] {
     const msgs = loadFloatMsgs()
     if (msgs.length) {
       // 界面上的失败提示气泡不能进模型历史，否则模型会照着复读（之前手机就是这么把「没连上」学坏的）
-      const hist = trimHistoryKeepingPairs(msgs.filter(m => m.role === 'user' || !isFailedReplyText(m.text)).map(m => ({ role: m.role, content: m.text })), 24)
+      const hist = trimHistoryKeepingPairs(msgs.filter(m => !isFailedFloatMsg(m)).map(m => ({ role: m.role, content: m.text })), 24)
       localStorage.setItem(FLOAT_HISTORY_KEY, JSON.stringify(hist))
       return hist
     }
@@ -182,6 +211,10 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
   }, [busy])
   const [pending, setPending] = useState<ApprovalRequest | null>(null)
   const [notice, setNotice] = useState('')
+  // 4.4.26：失败气泡上「重新取结果」的进行中气泡 id（防连点，同一时间只取一个）
+  const [retryingId, setRetryingId] = useState('')
+  // 4.4.23 P0-2：按 agentLoop 事件报当前阶段（正在查课表 / 等你确认 / 正在整理答案），不再只按秒数猜
+  const [stage, setStage] = useState('')
   // P3 真流式：模型边吐字边显示（跟屏幕刷新同步，每帧追加），结束后用最终整段替换
   const [streamText, setStreamText] = useState('')
   const streamBufRef = useRef('')
@@ -375,7 +408,7 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
         if (!native.length) return
         setMsgs(prev => {
           if (native.length <= prev.length) return prev
-          const hist = trimHistoryKeepingPairs(native.filter(m => m.role === 'user' || !isFailedReplyText(m.text)).map(m => ({ role: m.role, content: m.text })), 24)
+          const hist = trimHistoryKeepingPairs(native.filter(m => !isFailedFloatMsg(m)).map(m => ({ role: m.role, content: m.text })), 24)
           historyRef.current = hist
           try { localStorage.setItem(FLOAT_HISTORY_KEY, JSON.stringify(hist)) } catch { /* ignore */ }
           return native
@@ -549,6 +582,7 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
     if (!text || busy) return
     setInput('')
     setNotice('')
+    setStage('')
     setBusy(true)
     setMsgs(prev => [...prev, { id: `u-${Date.now()}`, role: 'user', text }])
     const myController = new AbortController()
@@ -566,7 +600,7 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
       if (localCmd || shortcut) {
         const reply = shortcut || await runToolLocallyWithApproval(localCmd!.tool, localCmd!.args)
         persistHistory([...historyRef.current, { role: 'user', content: text }, { role: 'assistant', content: reply }])
-        setMsgs(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: reply, tools: localCmd ? [{ name: localCmd.tool, ok: true }] : undefined }])
+        setMsgs(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: reply, status: 'complete', source: 'local', tools: localCmd ? [{ name: localCmd.tool, ok: true }] : undefined }])
         setPending(null)
         setBusy(false)
         return
@@ -577,7 +611,7 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
       try {
         const fallback = '这个我暂时答不了。'
         persistHistory([...historyRef.current, { role: 'user', content: text }, { role: 'assistant', content: fallback }])
-        setMsgs(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: fallback }])
+        setMsgs(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: fallback, status: 'complete', source: 'local' }])
       } finally {
         setPending(null)
         setBusy(false)
@@ -585,13 +619,8 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
       return
     }
 
-    // 手机上的入口选路：局域网探得通就用局域网（首字最快），出门探不通直接落公网隧道并写回配置
-    if (!useCloud && isLocalGatewayEndpoint(cfg.endpoint)) {
-      try {
-        const picked = await pickGatewayEndpointForDevice(cfg.endpoint)
-        if (picked && picked !== cfg.endpoint) writeClassAiConfig({ ...cfg, endpoint: picked })
-      } catch { /* 探不动就按原入口走，请求层还会换路 */ }
-    }
+    // 4.4.23：不再在 JS 里提前探活选路（同 Wi-Fi 探活一超时就锁死公网隧道）。配置入口直接发，
+    // 换路由原生桥按「局域网 → 公网」顺序在连接阶段失败时自动切。
     // P2：本机网关的一轮问答先在本机存档（问题 + 轮次 id），进程被杀重开后凭 id 去电脑上补拉结果
     const liveCfg = readClassAiConfig()
     const turnId = !useCloud && isLocalGatewayEndpoint(liveCfg.endpoint) ? newTurnId() : ''
@@ -618,7 +647,12 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
       // P3：本机网关直连时把正文增量喂给流式气泡（agentLoop 不用改）
       resetStream()
       trace(turnId || 'turn', 'ui-send', `chars=${text.length} hist=${historyRef.current.length} cloud=${useCloud}`)
-      const requestModel: ModelRequestFn = (messages, tools, reqOptions) => baseRequester(messages, tools, { ...reqOptions, onDelta: pushStreamDelta })
+      // 4.4.23 P1-6：增量只认当前这一轮 —— 点了停止或开了新一轮之后，旧请求迟到的增量不许再串进新气泡
+      const turnDelta = (delta: string, callId?: string) => {
+        if (abortRef.current !== myController || myController.signal.aborted) return
+        pushStreamDelta(delta, callId)
+      }
+      const requestModel: ModelRequestFn = (messages, tools, reqOptions) => baseRequester(messages, tools, { ...reqOptions, onDelta: turnDelta })
       const result = await runAgentTurn({
         userText: text,
         history: historyRef.current,
@@ -631,18 +665,51 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
         // 4.4.3：启用且写好的技能（最多 3 条）真正写进系统提示词；以前技能只存不用
         skillsPrompt: buildSkillsPrompt(loadMikaSettings().skills),
         signal: myController.signal,
-        onEvent: ev => { if (ev.type === 'notice') setNotice(ev.text) },
+        // 4.4.25 P0-2：整轮 turnId 下发给循环，每次模型调用另带 callId=turnId-步数（X-Zlk-Call，网关按它幂等/取消）
+        turnId: turnId || undefined,
+        onEvent: ev => {
+          if (ev.type === 'notice') setNotice(ev.text)
+          else if (ev.type === 'tool_start') setStage(`正在${ev.title}…`)
+          else if (ev.type === 'approval') setStage(`等你确认：${ev.title}`)
+          else if (ev.type === 'tool_end') setStage('工具用完了，等模型接着说…')
+          else if (ev.type === 'step' && ev.step >= 2) setStage('正在整理答案…')
+        },
         approve: req => new Promise<ApprovalDecision>(resolve => {
           pendingResolveRef.current = (d: ApprovalDecision) => { resolve(d); setPending(null) }
           setPending(req)
         }),
       })
       if (abortRef.current === myController) {
+        // 4.4.25：回复来源（结构化消息的 source 字段）
+        const replySource: FloatMsgSource = useCloud ? 'cloud' : isLocalGatewayEndpoint(liveCfg.endpoint) ? 'gateway' : 'model'
         // 4.4.21：用户已经按了停止：这一轮不管原生回什么，都算「已停止」，不要显示成「没连上」。
         if (myController.signal.aborted) {
           trace(lastCallIdRef.current || turnId || 'turn', 'render-done', `stop=cancelled steps=${result.steps} chars=0 turn=${Date.now() - turnStartedAt}ms`)
-          setMsgs(prev => [...prev, { id: `stop-${Date.now()}`, role: 'assistant', text: '已停止。' }])
+          setMsgs(prev => [...prev, { id: `stop-${Date.now()}`, role: 'assistant', text: '已停止。', status: 'cancelled', source: replySource, ...(turnId ? { turnId } : {}) }])
           return
+        }
+        // 4.4.22 P0-3：手机这头失败了，但请求可能已经送到电脑、答案也算完了 → 凭 turnId 去电脑上取回，
+        // 别让「回包丢了」变成用户再问一遍（电脑那边还会再生成一次）
+        if (result.stopReason === 'error' && turnId) {
+          trace(lastCallIdRef.current || turnId, 'recover-start', `turn=${turnId}`)
+          setNotice('正在取回这一轮结果…')
+          const got = await recoverTurnResult(turnId, {
+            getRecord: id => fetchTurnRecord(readClassAiConfig().endpoint, id),
+            aborted: () => myController.signal.aborted,
+          })
+          if (myController.signal.aborted) {
+            trace(lastCallIdRef.current || turnId, 'render-done', `stop=cancelled steps=${result.steps} chars=0 turn=${Date.now() - turnStartedAt}ms`)
+            setMsgs(prev => [...prev, { id: `stop-${Date.now()}`, role: 'assistant', text: '已停止。', status: 'cancelled', source: replySource, turnId }])
+            return
+          }
+          if (got) {
+            const recoveredText = sanitizeFloatingReply(got)
+            trace(lastCallIdRef.current || turnId, 'recover-done', `chars=${recoveredText.length} turn=${Date.now() - turnStartedAt}ms`)
+            clearPendingTurn()
+            persistHistory([...historyRef.current, { role: 'user', content: text }, { role: 'assistant', content: recoveredText }])
+            setMsgs(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: recoveredText, status: 'complete', source: replySource, turnId }])
+            return
+          }
         }
         const replyText = sanitizeFloatingReply(result.replyText)
         // 4.4.18：本轮从提问到上屏的总耗时与结果，和 callId 日志对得上
@@ -655,18 +722,27 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
         // 本轮失败（没连上等）只显示提示，不写进模型历史：这次的提问没得到答案，下次问要重新带，
         // 否则失败提示和半截的提问会一直留在历史里被模型复读
         if (result.stopReason !== 'error') persistHistory([...historyRef.current, ...newMessages])
+        // 4.4.25：结构化消息状态（complete / failed / cancelled）+ 来源 + 失败类型（errorKind 来自 AgentError.kind）
+        const replyStatus: FloatMsgStatus = result.stopReason === 'error' ? 'failed' : result.stopReason === 'cancelled' ? 'cancelled' : 'complete'
         setMsgs(prev => [...prev, {
           id: `a-${Date.now()}`, role: 'assistant', text: replyText,
+          status: replyStatus,
+          source: replySource,
+          ...(result.errorKind ? { errorKind: result.errorKind } : {}),
+          ...(turnId ? { turnId } : {}),
           tools: result.toolTrace.map(t => ({ name: t.name, ok: t.ok })),
         }])
       }
     } catch (error) {
       if (abortRef.current !== myController) return
       trace(lastCallIdRef.current || turnId || 'turn', 'error', `ui ${errorDetail(error)} turn=${Date.now() - turnStartedAt}ms`)
+      const ae = toAgentError(error)
       if (myController.signal.aborted) {
-        setMsgs(prev => [...prev, { id: `stop-${Date.now()}`, role: 'assistant', text: '已停止。' }])
+        setMsgs(prev => [...prev, { id: `stop-${Date.now()}`, role: 'assistant', text: '已停止。', status: 'cancelled', ...(turnId ? { turnId } : {}) }])
       } else {
-        setMsgs(prev => [...prev, { id: `err-${Date.now()}`, role: 'assistant', text: '没答上来，稍后再试。' }])
+        // 4.4.25 P1-7：按结构化错误给不同文案（超时 / 没连上 / 401 / 429 / 500 各不相同），未知错误才用兜底话术
+        const text = ae.kind === 'unknown' ? '没答上来，稍后再试。' : ae.message
+        setMsgs(prev => [...prev, { id: `err-${Date.now()}`, role: 'assistant', text, status: 'failed', errorKind: ae.kind, ...(turnId ? { turnId } : {}) }])
       }
     } finally {
       if (abortRef.current === myController) {
@@ -676,6 +752,7 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
         if (turnId) clearPendingTurn()
         setBusy(false)
         setNotice('')
+        setStage('')
       }
     }
   }
@@ -685,12 +762,54 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
     resumeAbortRef.current = true
     gateRef.current.cancel()
     abortRef.current?.abort()
+    // 4.4.25：除了断开本地连接，再按 callId 让电脑端网关取消这次模型调用（连接断开没传到时模型也不会白算）
+    if (lastCallIdRef.current) void cancelGatewayCall(readClassAiConfig().endpoint, lastCallIdRef.current)
     if (pendingResolveRef.current) {
       pendingResolveRef.current('deny')
       pendingResolveRef.current = null
     }
     setPending(null)
     setBusy(false)
+  }
+
+  // 4.4.26：失败气泡上的「重新取结果」——手机这头没收到，但电脑上可能已经算完了。
+  // 凭气泡上的 turnId 去问 /agent/turn/<id>：拿到最终答复就直接把失败气泡换成答案并补进历史。
+  const retryTurnResult = async (m: FloatMsg) => {
+    if (!m.turnId || retryingId) return
+    setRetryingId(m.id)
+    setNotice('正在向电脑要这一轮的结果…')
+    try {
+      const { state, text } = interpretTurnRecord(await fetchTurnRecord(readClassAiConfig().endpoint, m.turnId))
+      if (state === 'done') {
+        const reply = sanitizeFloatingReply(text)
+        setMsgs(prev => prev.map(x => (x.id === m.id ? { ...x, text: reply, status: 'complete', errorKind: undefined } : x)))
+        // 这一轮之前失败没进模型历史：现在补上「问 + 答」，后面接着聊才有上下文
+        const list = msgs
+        const idx = list.findIndex(x => x.id === m.id)
+        let question = ''
+        for (let i = idx - 1; i >= 0; i--) { if (list[i].role === 'user') { question = list[i].text; break } }
+        if (question) persistHistory([...historyRef.current, { role: 'user', content: question }, { role: 'assistant', content: reply }])
+        setNotice('')
+        trace(m.turnId, 'retry-fetch', `state=done chars=${reply.length}`)
+      } else if (state === 'error') {
+        setMsgs(prev => prev.map(x => (x.id === m.id ? { ...x, text: `这一轮没能完成：${text}` } : x)))
+        setNotice('')
+        trace(m.turnId, 'retry-fetch', 'state=error')
+      } else if (state === 'incomplete') {
+        setMsgs(prev => prev.map(x => (x.id === m.id ? { ...x, text: '上一轮在电脑上只算到一半（还没得到最终答复手机就断了），再问一次吧。' } : x)))
+        setNotice('')
+        trace(m.turnId, 'retry-fetch', 'state=incomplete')
+      } else if (state === 'pending') {
+        setNotice('电脑还在算，过十几秒再点一次「重新取结果」')
+      } else {
+        setNotice('电脑上没有这一轮的存档（没送到或已过期），重新问一次吧')
+        trace(m.turnId, 'retry-fetch', 'state=missing')
+      }
+    } catch {
+      setNotice('还是连不上电脑，过会儿再试')
+    } finally {
+      setRetryingId('')
+    }
   }
 
   const resolveApproval = (decision: ApprovalDecision) => {
@@ -831,10 +950,11 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
       const resumeStartedAt = Date.now()
       const deadline = resumeStartedAt + 4 * 60 * 1000
       let answer = ''
+      let msgStatus: FloatMsgStatus = 'failed'
       while (Date.now() < deadline && !resumeAbortRef.current) {
         try {
           const { state, text: got } = interpretTurnRecord(await fetchTurnRecord(endpoint, pendingTurn.id))
-          if (state === 'done') { answer = got; break }
+          if (state === 'done') { answer = got; msgStatus = 'complete'; break }
           if (state === 'error') { answer = `这一轮没能完成：${got}`; break }
           if (state === 'incomplete') { answer = '上一轮在电脑上只算到一半（还没得到最终答复手机就断了），再问一次吧。'; break }
           // 刚重开那一会儿电脑可能还没把记录落盘，给 20 秒宽限再判定「没送到」
@@ -851,8 +971,9 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
       if (!answer) answer = '上一轮的结果还没取回来（电脑那边可能还在算或已经关机），过一会儿再问一次吧。'
       clearPendingTurn()
       const replyText = sanitizeFloatingReply(answer)
-      persistHistory([...historyRef.current, { role: 'user', content: pendingTurn.text }, { role: 'assistant', content: replyText }])
-      setMsgs(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: replyText }])
+      // 4.4.25：结构化消息状态 —— 取回来的结果只有确实是完整回答才算 complete，失败提示不进模型历史
+      if (msgStatus === 'complete') persistHistory([...historyRef.current, { role: 'user', content: pendingTurn.text }, { role: 'assistant', content: replyText }])
+      setMsgs(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: replyText, status: msgStatus, source: 'gateway', turnId: pendingTurn.id }])
       setBusy(false)
       setNotice('')
     })()
@@ -953,6 +1074,15 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
                     {m.tools.map((t, i) => <em key={`${t.name}-${i}`} className={t.ok ? '' : 'is-fail'}>{t.name}</em>)}
                   </div>
                 )}
+                {m.role === 'assistant' && m.status === 'failed' && m.turnId && (
+                  <button
+                    type="button"
+                    className="fb-retry-result"
+                    disabled={busy || retryingId !== ''}
+                    onPointerDown={e => e.stopPropagation()}
+                    onClick={() => void retryTurnResult(m)}
+                  >{retryingId === m.id ? '正在取…' : '重新取结果'}</button>
+                )}
               </div>
             </div>
           ))}
@@ -971,7 +1101,7 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
               <div className="fb-bubble"><MarkdownText text={streamText} /></div>
             </div>
           )}
-          {busy && !streamText && <div className="fb-typing"><i /><i /><i /><span>{notice ? `${notice} · 已等 ${waitSec} 秒` : waitStageText(waitSec)}</span></div>}
+          {busy && !streamText && <div className="fb-typing"><i /><i /><i /><span>{stage ? `${stage} · 已等 ${waitSec} 秒` : notice ? `${notice} · 已等 ${waitSec} 秒` : waitStageText(waitSec)}</span></div>}
         </div>
 
         {notice && !busy && <div className="fb-notice">{notice}</div>}

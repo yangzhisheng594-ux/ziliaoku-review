@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildDeadlineRadar } from './deadlineRadar'
-import { executeAgentTool, openAiToolSpecs, type ToolContext } from './tools'
+import { executeAgentTool, openAiToolSpecs, openAiToolSpecsForText, selectAgentToolNamesForText, type ToolContext } from './tools'
 import { MemoryStore, type MemoryItem } from './memoryStore'
 
 function makeCtx(overrides: Partial<ToolContext> = {}) {
@@ -106,5 +106,28 @@ describe('tools（3.5 工具执行器）', () => {
     const fact = await executeAgentTool('remember_fact', { content: '水产专业大三学生' }, ctx)
     expect(fact.ok).toBe(true)
     expect(fact.wroteMemoryIds?.length).toBe(1)
+  })
+})
+
+describe('4.4.26 P2-③ 按意图裁工具（openAiToolSpecsForText）', () => {
+  it('命中哪组下发哪组：课表只带课表相关，记账只带账本相关', () => {
+    const course = openAiToolSpecsForText('明天有什么课').map(s => s.function.name)
+    expect(course).toContain('get_today_courses')
+    expect(course).not.toContain('add_ledger_entry')
+    expect(course.length).toBeLessThan(openAiToolSpecs().length)
+    const ledger = openAiToolSpecsForText('帮我记一笔午饭 15 块').map(s => s.function.name)
+    expect(ledger).toEqual(expect.arrayContaining(['list_ledger', 'add_ledger_entry']))
+    expect(ledger).not.toContain('phone_tap')
+  })
+  it('一句话命中多组就叠加；一组都没命中回全量（宁可不裁，不可错裁）', () => {
+    const both = openAiToolSpecsForText('记一笔晚饭，再帮我记个待办').map(s => s.function.name)
+    expect(both).toContain('add_ledger_entry')
+    expect(both).toContain('add_todo')
+    const none = openAiToolSpecsForText('讲个笑话').map(s => s.function.name)
+    expect(none.length).toBe(openAiToolSpecs().length)
+  })
+  it('下发的每一条都是合法真实工具', () => {
+    const all = new Set(openAiToolSpecs().map(s => s.function.name))
+    for (const t of selectAgentToolNamesForText('帮我记住我对香菜过敏') || []) expect(all.has(t)).toBe(true)
   })
 })

@@ -61,8 +61,10 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.ziliaoku.app.BuildConfig
 import com.ziliaoku.app.LocalOcr
 import com.ziliaoku.app.R
+import com.ziliaoku.app.gateway.GatewayTransport
 import com.ziliaoku.app.phone.ZlkAccessibilityService
 import com.ziliaoku.app.widget.WidgetStore
 import org.json.JSONArray
@@ -79,6 +81,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import kotlin.math.abs
@@ -146,9 +149,11 @@ class FloatingBallService : Service() {
         private const val TRACE_TAG = "ZlkTrace"
         private const val PANEL_SIZE_SCHEMA = 2
         // 与前端 localGateway.ts 同一套本机网关默认值（家里电脑 7777 面板 + Basalt）
-        private const val DEFAULT_ENDPOINT = "http://192.168.1.101:7777/v1"
+        // 4.4.26 P2-⑤：局域网地址不再写死在代码里，构建时读 .env.local 的 VITE_ZLK_GATEWAY_LAN（缺省 192.168.1.101:7777）
+        private val DEFAULT_ENDPOINT = BuildConfig.ZLK_GATEWAY_LAN.trim().trimEnd('/').removeSuffix("/v1") + "/v1"
         private const val DEFAULT_MODEL = "Qwen4-35B-A3B-Uncensored"
-        private const val DEFAULT_KEY = "REDACTED_FOR_REVIEW"
+        // 4.4.25 P1-8：网关令牌不进仓库 —— 构建时由 build.gradle.kts 从仓库根 .env.local 注入 BuildConfig（读不到就是空串）
+        private val DEFAULT_KEY = BuildConfig.ZLK_GATEWAY_KEY
 
         @Volatile private var instance: FloatingBallService? = null
         @Volatile private var appForeground: Boolean = false
@@ -234,6 +239,12 @@ class FloatingBallService : Service() {
     private var inputHud: VoiceHudView? = null
     private var quickScroll: View? = null
     private var clearLink: TextView? = null
+    // 4.4.26：原生悬浮卡的用户取消入口——回复中发送键变红色停止键，点了断连 + 按 callId 叫网关取消
+    private var sendBtn: TextView? = null
+    private val cardCancel = AtomicBoolean(false)
+    @Volatile private var cardConn: HttpURLConnection? = null
+    @Volatile private var cardCallId: String = ""
+    private var cardTurnSeq: Int = 0
 
     // 键盘避让 / 自由缩放状态
     private var imeVisible = false
@@ -1791,8 +1802,12 @@ class FloatingBallService : Service() {
             gravity = Gravity.CENTER
             background = oval(accent)
             contentDescription = "发送"
-            setOnClickListener { startQuery(edit.text?.toString() ?: "") }
+            setOnClickListener {
+                // 4.4.26：回复中同一个键变「停止」（跟窗口悬浮卡的红钮一致）
+                if (busy) stopCardQuery() else startQuery(edit.text?.toString() ?: "")
+            }
         }
+        sendBtn = send
         controls.add(send)
         inputRow.addView(send, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) })
         card.addView(inputRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -1914,7 +1929,51 @@ class FloatingBallService : Service() {
         return sb
     }
 
+    /** 4.4.26：发送键两态——空闲蓝色「↑」发送；回复中红色「■」停止。 */
+    private fun updateSendButton() {
+        val b = sendBtn ?: return
+        if (busy) {
+            b.text = "■"
+            b.background = oval(0xFFE5484D.toInt())
+            b.contentDescription = "停止"
+        } else {
+            b.text = "↑"
+            b.background = oval(0xFF2E7BE9.toInt())
+            b.contentDescription = "发送"
+        }
+    }
+
+    /** 4.4.26：原生悬浮卡的用户取消入口（对应 TS 窗口链路的 stopTurn）。 */
+    private fun stopCardQuery() {
+        if (!busy) return
+        val cid = cardCallId
+        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(cid.ifBlank { "card" }, "stop-tap", "busy=$busy"))
+        cardCancel.set(true)
+        cardTurnSeq++          // 让还在跑的那一轮回来时认领不到这次界面（不再落消息、不再追加增量）
+        runCatching { cardConn?.disconnect() }
+        busy = false
+        streamingText = ""
+        main.removeCallbacks(streamRenderRunnable)
+        streamRenderPending = false
+        prefs.edit().remove(KEY_PENDING_TURN).apply()
+        addMessage("assistant", "已停止。")
+        // 除了断开连接，再按 callId 叫电脑端网关取消这次模型调用（连接断开没传到时模型也不会白算）
+        if (cid.isNotBlank()) Thread {
+            val cfg = readAiConfig()
+            val base = FloatingBallLogic.chatCompletionsUrl(cfg.endpoint).substringBefore("/v1/").trimEnd('/')
+            if (!base.startsWith("http")) return@Thread
+            val out = GatewayTransport.post(
+                url = "$base/agent/cancel/$cid",
+                body = "{}",
+                apiKey = cfg.apiKey,
+                trace = { stage, detail -> Log.d(TRACE_TAG, FloatingBallLogic.traceLine(cid, "cancel-$stage", detail)) },
+            )
+            Log.d(TRACE_TAG, FloatingBallLogic.traceLine(cid, "cancel-done", out.javaClass.simpleName))
+        }.apply { isDaemon = true }.start()
+    }
+
     private fun renderMessages() {
+        updateSendButton()
         val list = chatList ?: return
         list.removeAllViews()
         val panelWidth = params?.width ?: dp(322)
@@ -2739,14 +2798,20 @@ class FloatingBallService : Service() {
         // P2：本机网关这一轮先记下轮次 id（请求头 X-Zlk-Turn）。进程被杀重开后 onCreate 凭它去电脑上补拉结果
         val turnId = if (FloatingBallLogic.isLocalGatewayUrl(url)) FloatingBallLogic.newTurnId() else ""
         if (turnId.isNotBlank()) prefs.edit().putString(KEY_PENDING_TURN, turnId).apply()
+        // 4.4.26：这一轮的 callId 先定下来（点停止时靠它叫网关取消）；cardTurnSeq 用来挡住「停止后迟到的增量/回包」
+        val callId = if (turnId.isNotBlank()) "card-$turnId" else FloatingBallLogic.newCallId()
+        cardCallId = callId
+        cardCancel.set(false)
+        cardConn = null
+        val myTurn = ++cardTurnSeq
         busy = true
         streamingText = ""
         renderMessages()
         Thread {
             // P3：本机网关真流式，正文增量回主线程节流刷新（90ms 一次），边收边显示
-            val reply = requestChat(url, cfg, system, text, prior, imageDataUrl, if (hasImage) screenContext else "", turnId) { piece ->
+            val reply = requestChat(url, cfg, system, text, prior, imageDataUrl, if (hasImage) screenContext else "", turnId, callId) { piece ->
                 main.post {
-                    if (!busy) return@post
+                    if (myTurn != cardTurnSeq || !busy) return@post
                     streamingText += piece
                     if (!streamRenderPending) {
                         streamRenderPending = true
@@ -2755,12 +2820,15 @@ class FloatingBallService : Service() {
                 }
             }
             main.post {
+                // 4.4.26：用户已点停止（stopCardQuery 已推进 cardTurnSeq 并落了「已停止。」）→ 这轮迟到的回包丢弃
+                if (myTurn != cardTurnSeq) return@post
                 main.removeCallbacks(streamRenderRunnable)
                 streamRenderPending = false
                 busy = false
                 streamingText = ""
+                cardConn = null
                 if (turnId.isNotBlank()) prefs.edit().remove(KEY_PENDING_TURN).apply()
-                Log.d(TRACE_TAG, FloatingBallLogic.traceLine(if (turnId.isNotBlank()) "card-$turnId" else "card", "render-done", "chars=${reply.length}"))
+                Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "render-done", "chars=${reply.length}"))
                 addMessage("assistant", reply)
                 // 卡片还开着时给卡片让回焦点；球态（答完已收起）重新排静置计时
                 if (root != null && expanded) renderMessages() else scheduleIdle()
@@ -2815,26 +2883,12 @@ class FloatingBallService : Service() {
         }.apply { isDaemon = true }.start()
     }
 
-    /** 在电脑端网关的三个入口上轮询一轮问答的存档；都连不上返回 null。 */
+    /** 在电脑端网关的入口上轮询一轮问答的存档（4.4.25 起走 GatewayTransport.get）；都连不上返回 null。 */
     private fun fetchTurnRecord(chatUrl: String, tid: String, apiKey: String): JSONObject? {
         val base = chatUrl.substringBefore("/v1/").trimEnd('/')
         if (!base.startsWith("http")) return null
-        for (candidate in FloatingBallLogic.gatewayCandidates("$base/agent/turn/$tid")) {
-            val conn = runCatching { URL(candidate).openConnection() as HttpURLConnection }.getOrNull() ?: continue
-            try {
-                conn.connectTimeout = FloatingBallLogic.connectTimeoutMs(candidate)
-                conn.readTimeout = 8_000
-                conn.requestMethod = "GET"
-                if (apiKey.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer $apiKey")
-                if (conn.responseCode !in 200..299) continue
-                val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                return JSONObject(body)
-            } catch (_: Throwable) {
-                // 换下一个入口
-            } finally {
-                runCatching { conn.disconnect() }
-            }
-        }
+        val out = GatewayTransport.get("$base/agent/turn/$tid", apiKey, readTimeoutMs = 8_000)
+        if (out is GatewayTransport.Outcome.Ok) return runCatching { JSONObject(out.text) }.getOrNull()
         return null
     }
 
@@ -2872,8 +2926,11 @@ class FloatingBallService : Service() {
         if (endpoint.isBlank() || apiKey.isBlank()) {
             return AiCfg(DEFAULT_ENDPOINT, DEFAULT_MODEL, DEFAULT_KEY)
         }
-        // 手机上存了电脑回环地址 → 自动换成局域网入口
-        if (endpoint.startsWith("http://127.0.0.1:7777")) endpoint = endpoint.replace("http://127.0.0.1:7777", "http://192.168.1.101:7777")
+        // 手机上存了电脑回环地址 → 自动换成局域网入口（4.4.26：地址来自 BuildConfig，不再写死）
+        if (endpoint.startsWith("http://127.0.0.1:7777")) {
+            val lan = BuildConfig.ZLK_GATEWAY_LAN.trim().trimEnd('/').removeSuffix("/v1")
+            endpoint = endpoint.replace("http://127.0.0.1:7777", lan)
+        }
         if (model.isBlank()) model = DEFAULT_MODEL
         return AiCfg(endpoint, model, apiKey)
     }
@@ -2896,154 +2953,123 @@ class FloatingBallService : Service() {
     }
 
     private fun requestChat(
-        url: String,
-        cfg: AiCfg,
-        system: String,
-        userText: String,
-        history: List<ChatMsg>,
-        imageDataUrl: String = "",
-        ocrText: String = "",
-        turnId: String = "",
-        onDelta: ((String) -> Unit)? = null,
-    ): String {
-        // 主入口连不上就自动换本机网关的其它入口（局域网 ↔ 公网隧道），不把技术报错甩给用户
-        val failures = ArrayList<Pair<String, String>>()
-        // 4.4.18 追踪：原生卡片链路每次调用一个 callId（有 turnId 就用它派生，渲染完成那一步也能对上）
-        val callId = if (turnId.isNotBlank()) "card-" + turnId else FloatingBallLogic.newCallId()
-        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "native-recv", "turn=${turnId.ifBlank { "-" }} chars=${userText.length} hist=${history.size} img=${imageDataUrl.isNotBlank()}"))
-        for (candidate in FloatingBallLogic.gatewayCandidates(url)) {
-            val label = FloatingBallLogic.gatewayLabel(candidate)
-            Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "entry", "label=$label host=$candidate"))
-            // 已经往外吐过字再断：不能换入口重来（半截话会重头说一遍），直接如实告诉用户断在哪
-            var delivered = false
-            val attemptDelta: ((String) -> Unit)? = onDelta?.let { sink ->
-                val wrapped: (String) -> Unit = { piece -> if (piece.isNotEmpty()) { delivered = true; sink(piece) } }
-                wrapped
-            }
-            try {
-                // 4.4.4：问这一屏先带图发（多模态 content）；模型不认图（非 2xx）就退回纯文字 + 本机 OCR 文字
-                if (imageDataUrl.isNotBlank()) {
-                    val visionReply = requestChatOnce(candidate, cfg, system, userText, history, imageDataUrl, turnId, attemptDelta, callId + "v")
-                    if (visionReply != null) return FloatingBallLogic.sanitizeReply(visionReply)
-                    val ocrNote = if (ocrText.isNotBlank()) ocrText else "（没有识别出文字）"
-                    val textOnly = userText + "\n\n（当前模型不能读图，只能依据刚才截图里本机 OCR 认出的文字回答；可能有个别错字：\n" + ocrNote + "\n）"
-                    val textReply = requestChatOnce(candidate, cfg, system, textOnly, history, "", turnId, attemptDelta, callId + "t")
-                    if (textReply != null) return FloatingBallLogic.sanitizeReply(textReply)
-                } else {
-                    val reply = requestChatOnce(candidate, cfg, system, userText, history, "", turnId, attemptDelta, callId)
-                    if (reply != null) return FloatingBallLogic.sanitizeReply(reply)
-                }
-                failures.add(label to "接口报错")
-                Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "error", "label=$label http-not-2xx"))
-            } catch (e: Throwable) {
-                // 不吞原因：地址 + 异常类进日志，人话原因汇总进「没连上」文案
-                failures.add(label to FloatingBallLogic.errorBrief(e))
-                Log.w(TRACE_TAG, FloatingBallLogic.traceLine(callId, "error", "label=$label type=${e.javaClass.simpleName} msg=${(e.message ?: "").take(120)} delivered=$delivered"))
-                Log.w(TAG, "chat candidate failed: $candidate (${e.javaClass.name}: ${e.message})")
-                if (delivered) return "回答到一半断了（$label${FloatingBallLogic.errorBrief(e)}），再问一次试试。"
-            }
-        }
-        Log.w(TRACE_TAG, FloatingBallLogic.traceLine(callId, "error", "all-failed " + failures.joinToString(";") { it.first + it.second }))
-        return FloatingBallLogic.allFailedMessage(failures)
+    url: String,
+    cfg: AiCfg,
+    system: String,
+    userText: String,
+    history: List<ChatMsg>,
+    imageDataUrl: String = "",
+    ocrText: String = "",
+    turnId: String = "",
+    forcedCallId: String = "",
+    onDelta: ((String) -> Unit)? = null,
+  ): String {
+    // 4.4.25 P2：候选入口（局域网 → 公网隧道）、只在连接阶段失败才换入口、等头超时/看门狗/[DONE]
+    // 全部交给 GatewayTransport（和窗口链路 AiBridge 共用同一份，不再各抄一套）。
+    val callId = forcedCallId.ifBlank { if (turnId.isNotBlank()) "card-" + turnId else FloatingBallLogic.newCallId() }
+    // 4.4.26：让用户点停止时能断掉这条连接（cardConn）
+    val isCancelled: () -> Boolean = { cardCancel.get() }
+    val trackConn: (HttpURLConnection?) -> Unit = { c -> cardConn = c }
+    Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "native-recv", "turn=${turnId.ifBlank { "-" }} chars=${userText.length} hist=${history.size} img=${imageDataUrl.isNotBlank()}"))
+    val trace: (String, String) -> Unit = { stage, detail -> Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, stage, detail)) }
+    val payloadSink: ((String) -> Unit)? = onDelta?.let { sink ->
+      { payload ->
+        val piece = FloatingBallLogic.sseContentDelta(payload)
+        if (piece.isNotEmpty()) sink(piece)
+      }
     }
+    // 4.4.4：问这一屏先带图发（多模态 content）；模型不认图（4xx 这类 HTTP 拒绝）就退回纯文字 + 本机 OCR 文字
+    if (imageDataUrl.isNotBlank()) {
+      val vision = postOnceChat(url, cfg, system, userText, history, imageDataUrl, turnId, payloadSink, callId + "v", trace, isCancelled, trackConn)
+      when (vision) {
+        is GatewayTransport.Outcome.Ok -> return FloatingBallLogic.sanitizeReply(vision.text)
+        is GatewayTransport.Outcome.Err -> {
+          val kind = vision.failure.kind
+          if (kind == GatewayTransport.KIND_CANCELLED) return "已停止。"
+          if (kind == GatewayTransport.KIND_AUTH || kind == GatewayTransport.KIND_RATE_LIMITED ||
+            kind == GatewayTransport.KIND_NOT_DELIVERED || kind == GatewayTransport.KIND_TIMEOUT ||
+            kind == GatewayTransport.KIND_STREAM_BROKEN) {
+            return vision.failure.message
+          }
+        }
+      }
+      val ocrNote = if (ocrText.isNotBlank()) ocrText else "（没有识别出文字）"
+      val textOnly = userText + "\n\n（当前模型不能读图，只能依据刚才截图里本机 OCR 认出的文字回答；可能有个别错字：\n" + ocrNote + "\n）"
+      return when (val retry = postOnceChat(url, cfg, system, textOnly, history, "", turnId, payloadSink, callId + "t", trace, isCancelled, trackConn)) {
+        is GatewayTransport.Outcome.Ok -> FloatingBallLogic.sanitizeReply(retry.text)
+        is GatewayTransport.Outcome.Err -> if (retry.failure.kind == GatewayTransport.KIND_CANCELLED) "已停止。" else retry.failure.message
+      }
+    }
+    return when (val out = postOnceChat(url, cfg, system, userText, history, "", turnId, payloadSink, callId, trace, isCancelled, trackConn)) {
+      is GatewayTransport.Outcome.Ok -> FloatingBallLogic.sanitizeReply(out.text)
+      is GatewayTransport.Outcome.Err -> if (out.failure.kind == GatewayTransport.KIND_CANCELLED) "已停止。" else out.failure.message
+    }
+  }
 
-    /** 返回 null 表示这次入口没拿到 2xx（网络失败抛异常，由外层换入口）。P3：本机网关 + 有 onDelta 时走 SSE 真流式。 */
-    private fun requestChatOnce(
-        url: String,
-        cfg: AiCfg,
-        system: String,
-        userText: String,
-        history: List<ChatMsg>,
-        imageDataUrl: String,
-        turnId: String = "",
-        onDelta: ((String) -> Unit)? = null,
-        callId: String = "",
-    ): String? {
-        val userContent: Any = if (imageDataUrl.isNotBlank()) {
-            JSONArray().apply {
-                put(JSONObject().apply { put("type", "text"); put("text", userText) })
-                put(JSONObject().apply { put("type", "image_url"); put("image_url", JSONObject().put("url", imageDataUrl)) })
-            }
-        } else userText
-        val msgs = JSONArray().apply {
-            put(JSONObject().apply { put("role", "system"); put("content", system) })
-            for (m in history) {
-                put(JSONObject().apply { put("role", m.role); put("content", m.text) })
-            }
-            put(JSONObject().apply { put("role", "user"); put("content", userContent) })
-        }
-        val streamMode = onDelta != null && FloatingBallLogic.isLocalGatewayUrl(url)
-        val body = JSONObject().apply {
-            put("model", cfg.model)
-            put("stream", streamMode)
-            // 4.1.7 人格页设了温度覆盖就用它（0–1.5）；没设保持原来的 0.6
-            val tempOverride = prefs.getString(KEY_PERSONA_TEMPERATURE, "")?.toDoubleOrNull()?.coerceIn(0.0, 1.5)
-            put("temperature", tempOverride ?: 0.6)
-            // 家里电脑的 Basalt 35B：不关思考默认「想」两万多 token，一轮要 100 秒；关掉 + 限输出
-            if (FloatingBallLogic.isLocalGatewayUrl(url)) {
-                put("reasoning_effort", "none")
-                put("max_tokens", 2048)
-            }
-            put("messages", msgs)
-        }.toString()
-        val target = URL(url)
-        val scheme = target.protocol.lowercase()
-        if (scheme != "http" && scheme != "https") return null
-        val conn = target.openConnection() as HttpURLConnection
-        conn.connectTimeout = FloatingBallLogic.connectTimeoutMs(url)
-        // 4.4.21：等响应头只给 20 秒（隧道会排队，不能让它拖 2 分钟）；拿到头之后才放宽到 120 秒给冷启动。
-        conn.readTimeout = FloatingBallLogic.HEADER_WAIT_MS
-        conn.requestMethod = "POST"
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        if (turnId.isNotBlank()) conn.setRequestProperty("X-Zlk-Turn", turnId)
-        if (cfg.apiKey.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer " + cfg.apiKey)
-        val t0 = System.currentTimeMillis()
-        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "post", "connectTimeout=${conn.connectTimeout}ms readTimeout=${conn.readTimeout}ms body=${body.length}B stream=$streamMode"))
-        conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
-        val code = conn.responseCode
-        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "headers", "http=$code ctype=${(conn.contentType ?: "-").take(60)} after=${System.currentTimeMillis() - t0}ms"))
-        if (code !in 200..299) {
-            conn.disconnect()
-            return null
-        }
-        conn.readTimeout = 120_000
-        val ctype = (conn.contentType ?: "").lowercase()
-        if (streamMode && ctype.contains("text/event-stream")) {
-            // 4.4.19：真流式，和窗口链路共用同一份读取规则（[DONE] 即收尾 / 保活不算进展 / 按无内容时长判死）
-            val sb = StringBuilder()
-            var chunks = 0
-            val result = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
-                FloatingBallLogic.readSse(
-                    readLine = { reader.readLine() },
-                    onPayload = { payload ->
-                        val piece = FloatingBallLogic.sseContentDelta(payload)
-                        if (piece.isNotEmpty()) {
-                            if (chunks == 0) Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "first-chunk", "after=${System.currentTimeMillis() - t0}ms"))
-                            chunks++
-                            sb.append(piece)
-                            onDelta?.invoke(piece)
-                        }
-                    },
-                    onLine = { line ->
-                        if (line.contains("[DONE]")) Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "done-marker", "chunks=$chunks after=${System.currentTimeMillis() - t0}ms"))
-                    },
-                    beforeFirstMs = 120_000,
-                )
-            }
-            Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "stream-end", "chunks=${result.chunks} done=${result.sawDone} chars=${sb.length} total=${System.currentTimeMillis() - t0}ms"))
-            conn.disconnect()
-            return sb.toString().trim().ifBlank { "再说一次？" }.take(2000)
-        }
-        val response = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-        conn.disconnect()
-        val content = runCatching {
-            JSONObject(response).getJSONArray("choices").getJSONObject(0)
-                .getJSONObject("message").optString("content", "")
-        }.getOrDefault("")
-        Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "stream-end", "non-stream bytes=${response.length} chars=${content.length} total=${System.currentTimeMillis() - t0}ms"))
-        return content.trim().ifBlank { "再说一次？" }.take(2000)
+  /** 组装 chat/completions 请求体并交给 GatewayTransport；流式正文累积在返回的 Ok.text 里，非流式解析 choices[0].message.content。 */
+  private fun postOnceChat(
+    url: String,
+    cfg: AiCfg,
+    system: String,
+    userText: String,
+    history: List<ChatMsg>,
+    imageDataUrl: String,
+    turnId: String = "",
+    onPayload: ((String) -> Unit)? = null,
+    callId: String = "",
+    trace: (String, String) -> Unit = { _, _ -> },
+    isCancelled: () -> Boolean = { false },
+    onConn: ((HttpURLConnection?) -> Unit)? = null,
+  ): GatewayTransport.Outcome {
+    val userContent: Any = if (imageDataUrl.isNotBlank()) {
+      JSONArray().apply {
+        put(JSONObject().apply { put("type", "text"); put("text", userText) })
+        put(JSONObject().apply { put("type", "image_url"); put("image_url", JSONObject().put("url", imageDataUrl)) })
+      }
+    } else userText
+    val msgs = JSONArray().apply {
+      put(JSONObject().apply { put("role", "system"); put("content", system) })
+      for (m in history) {
+        put(JSONObject().apply { put("role", m.role); put("content", m.text) })
+      }
+      put(JSONObject().apply { put("role", "user"); put("content", userContent) })
     }
+    val streamMode = onPayload != null && FloatingBallLogic.isLocalGatewayUrl(url)
+    val body = JSONObject().apply {
+      put("model", cfg.model)
+      put("stream", streamMode)
+      // 4.1.7 人格页设了温度覆盖就用它（0–1.5）；没设保持原来的 0.6
+      val tempOverride = prefs.getString(KEY_PERSONA_TEMPERATURE, "")?.toDoubleOrNull()?.coerceIn(0.0, 1.5)
+      put("temperature", tempOverride ?: 0.6)
+      // 家里电脑的 Basalt 35B：不关思考默认「想」两万多 token，一轮要 100 秒；关掉 + 限输出
+      if (FloatingBallLogic.isLocalGatewayUrl(url)) {
+        put("reasoning_effort", "none")
+        put("max_tokens", 2048)
+      }
+      put("messages", msgs)
+    }.toString()
+    val out = GatewayTransport.post(
+      url = url,
+      body = body,
+      apiKey = cfg.apiKey,
+      turnId = turnId,
+      callId = callId,
+      onPayload = onPayload,
+      onConn = onConn,
+      isCancelled = isCancelled,
+      trace = trace,
+    )
+    if (out is GatewayTransport.Outcome.Ok) {
+      val text = out.text.trim()
+      // 非流式（或网关没走 SSE 回了整包 JSON）：取 choices[0].message.content
+      val parsed = if (text.startsWith("{")) runCatching {
+        JSONObject(text).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content", "")
+      }.getOrNull() else null
+      val finalText = (parsed ?: text).trim().ifBlank { "再说一次？" }.take(2000)
+      return GatewayTransport.Outcome.Ok(finalText, out.entry, out.delivered)
+    }
+    return out
+  }
 }
 
 /** 浮窗根容器：旁路观察完整手势，非控件区按下即整窗接管，避免子 View 抢走拖动事件。 */

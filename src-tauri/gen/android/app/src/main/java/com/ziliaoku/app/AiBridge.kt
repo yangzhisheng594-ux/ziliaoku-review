@@ -7,9 +7,9 @@ import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import com.ziliaoku.app.floating.FloatingBallLogic
+import com.ziliaoku.app.gateway.GatewayTransport
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -102,31 +102,25 @@ class AiBridge(
     }
   }
 
-  private fun httpError(code: Int, response: String): String {
-    val detail = try {
-      val obj = JSONObject(response)
-      val error = obj.opt("error")
-      when (error) {
-        is JSONObject -> error.optString("message", "")
-        is String -> error
-        else -> obj.optString("message", "")
-      }
-    } catch (_: Throwable) {
-      response.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
-    }.take(180)
-    val suffix = if (detail.isNotBlank()) "：$detail" else ""
-    return when (code) {
-      401, 403 -> "ERR:模型接口拒绝访问（HTTP $code）$suffix，检查 API Key"
-      404 -> "ERR:模型接口地址不对（HTTP 404）$suffix"
-      429 -> "ERR:模型接口限流或额度不足（HTTP 429）$suffix"
-      else -> "ERR:模型接口报错（HTTP $code）$suffix"
-    }
-  }
-
   private fun finish(token: Int, text: String) {
     webView.post {
       webView.evaluateJavascript(
         "window.__zlkAiCallback && window.__zlkAiCallback($token, ${JSONObject.quote(text)})",
+        null,
+      )
+    }
+  }
+
+  /**
+   * 4.4.25 P1-7：结构化错误回给 JS（window.__zlkAiError(token, {kind,http,entry,phase,delivered,message})）。
+   * 老页面没有 __zlkAiError 就退回旧的 ERR: 文案回调。
+   */
+  private fun finishError(token: Int, failure: GatewayTransport.Failure) {
+    val json = JSONObject.quote(failure.toJson())
+    val fallback = JSONObject.quote("ERR:" + failure.message.ifBlank { "模型请求失败" })
+    webView.post {
+      webView.evaluateJavascript(
+        "window.__zlkAiError ? window.__zlkAiError($token, $json) : (window.__zlkAiCallback && window.__zlkAiCallback($token, $fallback))",
         null,
       )
     }
@@ -169,64 +163,40 @@ class AiBridge(
   @JavascriptInterface
   fun request(url: String, body: String, token: Int, turnId: String, callId: String) {
     if (!trusted()) {
-      finish(token, "ERR:当前页面不允许调用模型接口")
+      finishError(token, GatewayTransport.Failure(kind = GatewayTransport.KIND_BAD_REQUEST, message = "当前页面不允许调用模型接口"))
       return
     }
     val tid = turnId.trim().takeIf { it.matches(Regex("^[A-Za-z0-9_-]{6,64}$")) } ?: ""
     val cid = callId.trim().ifBlank { FloatingBallLogic.newCallId() }
     traceStage(cid, "native-recv", "token=$token turn=${tid.ifBlank { "-" }} body=${body.length}B")
+    val key = decrypt(prefs.getString("apiKeyEnc", "") ?: "")
     Thread {
-      var text = ""
-      var ok = false // 这一轮真的成功了：流式成功时 sendRequest 返回空串，不能拿「text 为空」当失败判据
-      var delivered = false // 已经往外推过字（流式）：中途断了不能再换入口重来，否则半截话会从头再说一遍
-      // 本机网关三个入口（公网隧道 / 家里局域网 / 回环）同一套 Key，主入口连不上就自动换下一个
-      val failures = ArrayList<Pair<String, String>>()
-      for (candidate in gatewayCandidates(url)) {
-        if (cancelledTokens.contains(token)) break // 4.4.21：用户已按停止，别再换下一个入口白撞
-        val label = FloatingBallLogic.gatewayLabel(candidate)
-        traceStage(cid, "entry", "label=$label host=$candidate delivered=$delivered")
-        try {
-          val out = sendRequest(candidate, body, tid, cid, token) { payload ->
-            if (payload.isNotEmpty()) {
-              delivered = true
-              chunk(token, payload)
-            }
-          }
-          // HTTP 层失败时 sendRequest 返回 "ERR:…"（不抛异常）；这不算成功，要接着换下一个入口，
-          // 否则「局域网 502/401」会把公网隧道挡在后面，出门就只剩局域网一条死路。
-          if (FloatingBallLogic.isEntryFailure(out)) {
-            failures.add(label to out.removePrefix("ERR:").trim())
-            traceStage(cid, "error", "http-fail label=$label detail=${out.removePrefix("ERR:").trim().take(120)}")
-            android.util.Log.w("ZlkAi", "gateway http-fail $candidate: ${out.take(120)}")
-            if (delivered) { text = out; break }
-            continue
-          }
-          text = out
-          ok = true
-          traceStage(cid, "native-done", "label=$label chars=${out.length} delivered=$delivered")
-          break
-        } catch (e: Throwable) {
-          // 不吞原因：每个入口的地址 + 异常类进日志，人话原因汇总进「没连上」文案
-          failures.add(label to FloatingBallLogic.errorBrief(e))
-          traceStage(cid, "error", "label=$label type=${e.javaClass.simpleName} msg=${(e.message ?: "").take(120)} delivered=$delivered")
-          android.util.Log.w("ZlkAi", "gateway fail $candidate (${e.javaClass.name}: ${e.message})")
-          if (delivered) {
-            text = "ERR:回答到一半断了（$label${FloatingBallLogic.errorBrief(e)}），再问一次试试。"
-            break
-          }
-        }
-      }
+      // 4.4.25 P2：和原生悬浮卡共用唯一传输层 GatewayTransport（候选入口 / 等头超时 / 看门狗 / [DONE] / 结构化失败）
+      val outcome = GatewayTransport.post(
+        url = url,
+        body = body,
+        apiKey = key,
+        turnId = tid,
+        callId = cid,
+        onPayload = { payload -> chunk(token, payload) },
+        onConn = { conn -> if (conn != null) live[token] = conn else live.remove(token) },
+        isCancelled = { cancelledTokens.contains(token) },
+        trace = { stage, detail -> traceStage(cid, stage, detail) },
+      )
       if (cancelledTokens.remove(token)) {
-        // 4.4.21：这一轮是用户按停止掐断的，不是连不上。回一个明确的取消标记，界面据此显示「已停止」。
+        // 4.4.21：用户按停止掐断的，不是连不上；4.4.25 起回结构化 cancelled。
         traceStage(cid, "cancelled", "user-stop")
-        finish(token, "ERR:cancelled")
+        finishError(token, GatewayTransport.Failure(kind = GatewayTransport.KIND_CANCELLED, message = "已取消本次请求", phase = "stream"))
         return@Thread
       }
-      if (!ok) {
-        text = "ERR:" + FloatingBallLogic.allFailedMessage(failures)
-        traceStage(cid, "error", "all-failed ${failures.joinToString(";") { it.first + it.second }}")
+      when (outcome) {
+        is GatewayTransport.Outcome.Ok -> {
+          traceStage(cid, "native-done", "label=${outcome.entry} chars=${outcome.text.length} delivered=${outcome.delivered}")
+          // 流式成功回空串（正文由 __zlkAiChunk 累积）；非流式回整包原文
+          finish(token, if (outcome.delivered) "" else outcome.text)
+        }
+        is GatewayTransport.Outcome.Err -> finishError(token, outcome.failure)
       }
-      finish(token, text)
     }.start()
   }
 
@@ -237,107 +207,37 @@ class AiBridge(
       finish(token, "ERR:当前页面不允许查询")
       return
     }
+    val key = decrypt(prefs.getString("apiKeyEnc", "") ?: "")
     Thread {
-      var text = ""
-      val failures = ArrayList<Pair<String, String>>()
-      for (candidate in gatewayCandidates(url)) {
-        try {
-          text = sendGet(candidate)
-          break
-        } catch (e: Throwable) {
-          failures.add(FloatingBallLogic.gatewayLabel(candidate) to FloatingBallLogic.errorBrief(e))
+      val started = System.currentTimeMillis()
+      when (val out = GatewayTransport.get(url, key)) {
+        is GatewayTransport.Outcome.Ok -> {
+          traceStage("gateway-get", "get-ok", "token=$token host=${out.entry} ms=${System.currentTimeMillis() - started} bytes=${out.text.length}")
+          finish(token, out.text)
+        }
+        is GatewayTransport.Outcome.Err -> {
+          traceStage("gateway-get", "get-fail", "token=$token host=${out.failure.entry ?: "-"} ms=${System.currentTimeMillis() - started} kind=${out.failure.kind} msg=${out.failure.message.take(80)}")
+          finish(token, "ERR:" + out.failure.message)
         }
       }
-      if (text.isEmpty()) text = "ERR:" + FloatingBallLogic.allFailedMessage(failures)
-      finish(token, text)
     }.start()
   }
 
-  private fun sendGet(url: String): String {
-    val target = URL(url)
-    val scheme = target.protocol.lowercase()
-    if (scheme != "http" && scheme != "https") return "ERR:地址不对"
-    val conn = target.openConnection() as HttpURLConnection
-    conn.connectTimeout = FloatingBallLogic.connectTimeoutMs(url)
-    conn.readTimeout = 15_000
-    conn.requestMethod = "GET"
-    val key = decrypt(prefs.getString("apiKeyEnc", "") ?: "")
-    if (key.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer $key")
-    val code = conn.responseCode
-    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-    val response = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
-    conn.disconnect()
-    return if (code in 200..299) response else httpError(code, response)
-  }
-
-  private fun gatewayCandidates(url: String): List<String> = FloatingBallLogic.gatewayCandidates(url)
-
-  /** 发一次请求；网络层失败抛异常（调用方换入口），拿到 HTTP 响应则返回内容或简短错误（流式正常收尾返回空串）。 */
-  private fun sendRequest(
-    url: String,
-    body: String,
-    turnId: String,
-    callId: String = "",
-    token: Int = -1,
-    onChunk: ((String) -> Unit)?,
-  ): String {
-    val target = URL(url)
-    val scheme = target.protocol.lowercase()
-    if (scheme != "http" && scheme != "https") return "ERR:暂时答不了，稍后再试。"
-    if (body.length > 400_000) return "ERR:内容太长"
-    val conn = target.openConnection() as HttpURLConnection
-    conn.connectTimeout = FloatingBallLogic.connectTimeoutMs(url)
-    // 4.4.21：等响应头只给 20 秒（隧道会排队，不能让它拖 2 分钟）；拿到头之后才放宽到 120 秒给冷启动。
-    conn.readTimeout = FloatingBallLogic.HEADER_WAIT_MS
-    conn.requestMethod = "POST"
-    conn.doOutput = true
-    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-    if (turnId.isNotBlank()) conn.setRequestProperty("X-Zlk-Turn", turnId)
-    val key = decrypt(prefs.getString("apiKeyEnc", "") ?: "")
-    if (key.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer $key")
-    val t0 = System.currentTimeMillis()
-    if (token >= 0) live[token] = conn
-    traceStage(callId, "post", "connectTimeout=${conn.connectTimeout}ms readTimeout=${conn.readTimeout}ms body=${body.length}B")
-    try {
-      conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
-      val code = conn.responseCode
-      val ctype = (conn.contentType ?: "").lowercase()
-      traceStage(callId, "headers", "http=$code ctype=${ctype.take(60)} after=${System.currentTimeMillis() - t0}ms")
-      if (code !in 200..299) {
-        val response = conn.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
-        return httpError(code, response)
-      }
-      conn.readTimeout = 120_000
-      if (onChunk != null && ctype.contains("text/event-stream")) {
-        var firstAt = 0L
-        var chunks = 0
-        val result = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
-          FloatingBallLogic.readSse(
-            readLine = { reader.readLine() },
-            onPayload = { payload ->
-              if (chunks == 0) {
-                firstAt = System.currentTimeMillis()
-                traceStage(callId, "first-chunk", "after=${firstAt - t0}ms payload=${payload.length}B")
-              }
-              chunks++
-              onChunk(payload)
-            },
-            onLine = { line ->
-              if (line.contains("[DONE]")) traceStage(callId, "done-marker", "chunks=$chunks after=${System.currentTimeMillis() - t0}ms")
-            },
-            beforeFirstMs = 120_000,
-          )
-        }
-        traceStage(callId, "stream-end", "chunks=${result.chunks} done=${result.sawDone} total=${System.currentTimeMillis() - t0}ms")
-        return ""
-      }
-      val response = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-      traceStage(callId, "stream-end", "non-stream bytes=${response.length} total=${System.currentTimeMillis() - t0}ms")
-      return response
-    } finally {
-      conn.disconnect()
-      if (token >= 0) live.remove(token)
+  /** 4.4.25：认证 POST（只给网关的非模型接口用，比如 POST /agent/cancel/<callId>），响应原文回给 JS。 */
+  @JavascriptInterface
+  fun post(url: String, body: String, token: Int) {
+    if (!trusted()) {
+      finish(token, "ERR:当前页面不允许调用接口")
+      return
     }
+    val key = decrypt(prefs.getString("apiKeyEnc", "") ?: "")
+    val cid = FloatingBallLogic.newCallId()
+    Thread {
+      when (val out = GatewayTransport.post(url, body, key, callId = cid)) {
+        is GatewayTransport.Outcome.Ok -> finish(token, out.text)
+        is GatewayTransport.Outcome.Err -> finish(token, "ERR:" + out.failure.message)
+      }
+    }.start()
   }
 
   private companion object {

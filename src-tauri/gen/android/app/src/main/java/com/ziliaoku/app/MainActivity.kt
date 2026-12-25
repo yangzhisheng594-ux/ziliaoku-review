@@ -943,6 +943,18 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /**
+   * 4.4.24：Android 17（API 37）起访问局域网（同 Wi-Fi 连家里电脑的模型网关 192.168.1.101:7777）
+   * 要运行时权限 ACCESS_LOCAL_NETWORK（NEARBY_DEVICES 组）。不给时连接会被系统默默拦到超时，
+   * 表现就是「明明连着 Wi-Fi 还走公网隧道」。启动时没给就弹系统授权框。
+   */
+  private fun ensureLocalNetworkPermission() {
+    if (Build.VERSION.SDK_INT < 37) return
+    val perm = "android.permission.ACCESS_LOCAL_NETWORK"
+    if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) return
+    requestPermissions(arrayOf(perm), 4703)
+  }
+
   override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); acceptFiles(intent); openPageFromIntent(intent) }
 
   /**
@@ -1103,6 +1115,7 @@ class MainActivity : TauriActivity() {
     android.webkit.WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
     bustWebViewCacheOnUpdate()
     super.onCreate(savedInstanceState)
+    ensureLocalNetworkPermission()
     com.ziliaoku.app.floating.FloatingBallService.setAppForeground(true)
     acceptFiles(intent)
     openPageFromIntent(intent)

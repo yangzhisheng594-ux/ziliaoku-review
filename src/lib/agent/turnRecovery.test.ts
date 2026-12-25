@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  PENDING_TURN_KEY, clearPendingTurn, interpretTurnRecord, loadPendingTurn, newTurnId, savePendingTurn,
+  PENDING_TURN_KEY, clearPendingTurn, interpretTurnRecord, loadPendingTurn, newTurnId, recoverTurnResult, savePendingTurn,
 } from './turnRecovery'
 
 function memStorage(): Storage {
@@ -49,5 +49,46 @@ describe('turnRecovery（P2 存档与恢复）', () => {
     expect(interpretTurnRecord({ id: 'x', status: 'missing' })).toEqual({ state: 'missing', text: '' })
     expect(interpretTurnRecord({ status: 'stale' })).toEqual({ state: 'missing', text: '' })
     expect(interpretTurnRecord(null)).toEqual({ state: 'missing', text: '' })
+  })
+
+  it('4.4.22 P0-3：手机失败后凭 turnId 取回——电脑已算完就直接拿答案，不再重问', async () => {
+    const got = await recoverTurnResult('t-abc123', {
+      getRecord: async () => ({ id: 't-abc123', status: 'done', text: '答案来了' }),
+      now: () => 1000,
+      sleep: async () => {},
+    })
+    expect(got).toBe('答案来了')
+  })
+
+  it('4.4.22 P0-3：还在算就继续轮询；一直没有这轮记录（超过宽限）或等到超时返回 null', async () => {
+    let t = 0
+    const seq = [{ status: 'running' }, { status: 'running' }, { status: 'done', text: '终于好了' }]
+    let i = 0
+    const got = await recoverTurnResult('t-abc123', {
+      getRecord: async () => seq[Math.min(i++, seq.length - 1)],
+      now: () => t,
+      sleep: async () => { t += 1500 },
+    })
+    expect(got).toBe('终于好了')
+
+    let t2 = 0
+    const miss = await recoverTurnResult('t-abc123', {
+      getRecord: async () => ({ id: 't-abc123', status: 'missing' }),
+      now: () => t2,
+      sleep: async () => { t2 += 1500 },
+      timeoutMs: 60_000,
+      missingGraceMs: 20_000,
+    })
+    expect(miss).toBeNull()
+    expect(t2).toBeGreaterThanOrEqual(21_000)
+
+    let t3 = 0
+    const still = await recoverTurnResult('t-abc123', {
+      getRecord: async () => ({ status: 'running' }),
+      now: () => t3,
+      sleep: async () => { t3 += 1500 },
+      timeoutMs: 6000,
+    })
+    expect(still).toBeNull()
   })
 })

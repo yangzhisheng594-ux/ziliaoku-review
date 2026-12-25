@@ -4,7 +4,9 @@
  * - cloud：2.0 模型中转站（Key 在服务端，不下发），客户端只带用户云端登录 token 调 /api/model/chat。
  * - 重试（学 Mika RetryPolicy）：只对网络错/超时/429/5xx 重试，最多 2 次，退避 800ms/2000ms；401/403/400/404 不重试。
  */
-import { callRawChatCompletion } from '../classAi'
+import { callRawChatCompletion, readClassAiConfig } from '../classAi'
+import { AgentError, toAgentError } from './agentError'
+import { isLocalGatewayEndpoint } from './localGateway'
 import type { ChatMessage } from './contextCompactor'
 import { loadMikaSettings, saveMikaSettings, usageAfterCall } from './mikaSettings'
 import { errorDetail, newCallId, trace } from './zlkTrace'
@@ -95,12 +97,15 @@ function httpStatusFromError(error: unknown): number | null {
   return m ? Number(m[1]) : null
 }
 
-/** 只对网络错/超时/429/5xx 重试；「没连上」是安卓原生桥所有网关入口都失败后的总报错，也算网络错。 */
+/**
+ * 只对网络错/超时/429/5xx 重试；401/403/400/404/取消/断流不重试。
+ * 4.4.25 P1-7：结构化错误（AgentError）直接读 kind，不再正则匹配中文文案；老格式错误（云端中转等）兜底归类。
+ */
 export function isRetryable(error: unknown): boolean {
+  if (error instanceof AgentError) return error.retryable
   const status = httpStatusFromError(error)
   if (status !== null) return status === 429 || status >= 500
-  const msg = error instanceof Error ? error.message : String(error)
-  return /连不上模型接口|没连上|超时|超过.*秒没响应|网络|fetch failed|Failed to fetch|ERR_CONNECTION/i.test(msg)
+  return toAgentError(error).retryable
 }
 
 const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -195,8 +200,11 @@ export function createModelRequester(options: ModelClientOptions = {}): ModelReq
 
   return async (messages, tools, reqOptions) => {
     let lastError: unknown
+    // 4.4.22 P0-1：本机网关的换入口（局域网→公网→回环）已经在原生桥/fetch 里做完，一轮最多 3 个 POST；
+    // 外层再重试 3 次就成了 3×3=9 个 POST，把电脑上的单 slot 占死。本机网关只试这一轮，不再自动重试。
+    const gatewayOwnsRetry = mode === 'direct' && isLocalGatewayEndpoint(readClassAiConfig().endpoint)
     for (let attempt = 0; attempt <= 2; attempt += 1) {
-      if (reqOptions?.signal?.aborted) throw new Error('已取消本次模型请求')
+      if (reqOptions?.signal?.aborted) throw new AgentError({ kind: 'cancelled', message: '已取消本次模型请求' })
       // 4.4.18：每次模型调用一个 callId（重试也换新的，日志里能看出是第几次）
       const callId = reqOptions?.callId || newCallId()
       // P3：已经开始往外吐字了就不再自动重试（重试会把半截话从头再来一遍）
@@ -211,7 +219,7 @@ export function createModelRequester(options: ModelClientOptions = {}): ModelReq
       } catch (error) {
         lastError = error
         trace(callId, 'error', `attempt=${attempt} streamed=${streamed} ${errorDetail(error)}`)
-        if (streamed || attempt >= 2 || !isRetryable(error)) throw error
+        if (streamed || gatewayOwnsRetry || attempt >= 2 || !isRetryable(error)) throw error
         await sleep(attempt === 0 ? 800 : 2000)
       }
     }

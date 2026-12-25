@@ -6,7 +6,7 @@ import {
   takeFloatBallPendingQuery, writeNativeFloatHistoryJson, syncCapsuleConfigToNative, readNativeCapsuleMode,
   reconcileCapsuleMode, syncAvatarToNative, setNativeTileEnabled, readNativeTileEnabled, waitStageText,
 } from './floatingBall'
-import { QWEN35_API_KEY, QWEN35_DESKTOP_ENDPOINT, QWEN35_LAN_ENDPOINT, QWEN35_MODEL, applyLocalModelPreset, applyQwen35Preset, currentModelSummary, ensureDefaultModelPreset, isQwen35Config, qwen35Endpoint } from './agent/qwenPreset'
+import { QWEN35_API_KEY, QWEN35_DESKTOP_ENDPOINT, QWEN35_LAN_ENDPOINT, QWEN35_LEGACY_API_KEY, QWEN35_MODEL, applyLocalModelPreset, applyQwen35Preset, currentModelSummary, ensureDefaultModelPreset, isQwen35Config, qwen35Endpoint } from './agent/qwenPreset'
 import { LOCAL_GATEWAY_PUBLIC_ENDPOINT, gatewayAlternatesForUrl, isLocalGatewayEndpoint } from './agent/localGateway'
 import { readClassAiConfig, writeClassAiConfig } from './classAi'
 
@@ -204,6 +204,25 @@ describe('qwenPreset 本机模型网关预设', () => {
     writeClassAiConfig({ endpoint: QWEN35_DESKTOP_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
     ensureDefaultModelPreset()
     expect(readClassAiConfig()).toEqual({ endpoint: QWEN35_LAN_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
+  })
+
+  it('4.4.22 P0-4：旧版选路写进配置的公网地址，启动时迁回自动入口（仅内置 Key）', () => {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Linux; Android 15)' }, configurable: true })
+    writeClassAiConfig({ endpoint: LOCAL_GATEWAY_PUBLIC_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
+    ensureDefaultModelPreset()
+    expect(readClassAiConfig()).toEqual({ endpoint: QWEN35_LAN_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
+    // 用户自己填的 Key + 公网地址：不归自动选路管，原样保留
+    writeClassAiConfig({ endpoint: LOCAL_GATEWAY_PUBLIC_ENDPOINT, model: QWEN35_MODEL, apiKey: 'sk-own' })
+    ensureDefaultModelPreset()
+    expect(readClassAiConfig().endpoint).toBe(LOCAL_GATEWAY_PUBLIC_ENDPOINT)
+  })
+
+  it('4.4.25 P1-8：旧版内置 Key（网关已吊销）启动时自动换成新令牌', () => {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Linux; Android 15)' }, configurable: true })
+    writeClassAiConfig({ endpoint: QWEN35_LAN_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_LEGACY_API_KEY })
+    ensureDefaultModelPreset()
+    expect(readClassAiConfig()).toEqual({ endpoint: QWEN35_LAN_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
+    expect(readClassAiConfig().apiKey).not.toBe(QWEN35_LEGACY_API_KEY)
   })
 
   it('可切换同一个网关的 Gemma / Inkling 模型，端点与 Key 不变，公网入口也识别为网关', () => {

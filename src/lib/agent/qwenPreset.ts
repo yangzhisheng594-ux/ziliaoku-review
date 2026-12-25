@@ -6,12 +6,14 @@
 import { readClassAiConfig, writeClassAiConfig, type ClassAiConfig } from '../classAi'
 import { isAndroidUA } from '../floatingBall'
 import {
-  LOCAL_GATEWAY_API_KEY, LOCAL_GATEWAY_DESKTOP_ENDPOINT, LOCAL_GATEWAY_LAN_ENDPOINT, LOCAL_GATEWAY_MODELS,
-  LOCAL_GATEWAY_PUBLIC_ENDPOINT, isLocalGatewayEndpoint,
+  LEGACY_LOCAL_GATEWAY_API_KEY, LOCAL_GATEWAY_API_KEY, LOCAL_GATEWAY_DESKTOP_ENDPOINT, LOCAL_GATEWAY_LAN_ENDPOINT,
+  LOCAL_GATEWAY_MODELS, LOCAL_GATEWAY_PUBLIC_ENDPOINT, isLocalGatewayEndpoint,
 } from './localGateway'
 
 export const QWEN35_MODEL = LOCAL_GATEWAY_MODELS[0].id
 export const QWEN35_API_KEY = LOCAL_GATEWAY_API_KEY
+/** 4.4.24 及之前内置、已被网关吊销的旧 Key：只用于把旧安装的配置迁到新令牌。 */
+export const QWEN35_LEGACY_API_KEY = LEGACY_LOCAL_GATEWAY_API_KEY
 export const QWEN35_DESKTOP_ENDPOINT = LOCAL_GATEWAY_DESKTOP_ENDPOINT
 export const QWEN35_LAN_ENDPOINT = LOCAL_GATEWAY_LAN_ENDPOINT
 export const LOCAL_GATEWAY_TUNNEL_ENDPOINT = LOCAL_GATEWAY_PUBLIC_ENDPOINT
@@ -29,7 +31,10 @@ export function isQwen35Config(cfg: ClassAiConfig): boolean {
 /** 写入本机模型配置；modelId 只能是网关支持的三个模型之一。 */
 export function applyLocalModelPreset(modelId: string = QWEN35_MODEL): ClassAiConfig {
   const model = LOCAL_MODEL_IDS.has(modelId) ? modelId : QWEN35_MODEL
-  return writeClassAiConfig({ endpoint: qwen35Endpoint(), model, apiKey: QWEN35_API_KEY })
+  const current = readClassAiConfig()
+  // 4.4.25：这次构建没注入网关令牌（没有 .env.local）时保留现有 Key，别把可用配置写空
+  const apiKey = QWEN35_API_KEY || current.apiKey
+  return writeClassAiConfig({ endpoint: qwen35Endpoint(), model, apiKey })
 }
 
 export function applyQwen35Preset(): ClassAiConfig {
@@ -39,22 +44,32 @@ export function applyQwen35Preset(): ClassAiConfig {
 /**
  * 启动时确保本地模型配置可用：
  * - 从没配过（Key 为空）→ 写入本机网关预设；
- * - 存的是本机网关预设自己的 Key，但端点/模型不对（比如手机上存了 127.0.0.1）→ 纠正为当前平台入口；
- * - 用户自己填的其它模型/Key 一律不动。
+ * - 用的还是 4.4.24 及之前内置的旧 Key（网关已吊销）→ 换成新令牌（4.4.25 P1-8）；
+ * - 已是当前令牌，但端点/模型不对（比如手机上存了 127.0.0.1）→ 纠正为当前平台入口；
+ * - 用户自己填的其它模型/Key 一律不动；本次构建没注入令牌就什么都不动。
  */
 export function ensureDefaultModelPreset(): void {
   try {
     const cfg = readClassAiConfig()
     const key = cfg.apiKey.trim()
-    if (!key) { applyQwen35Preset(); return }
-    if (key !== QWEN35_API_KEY || !isLocalGatewayEndpoint(cfg.endpoint)) return
-    const model = LOCAL_MODEL_IDS.has(cfg.model) ? cfg.model : QWEN35_MODEL
-    // 只在 Android 上把桌面回环纠正成局域网；已存成局域网/公网隧道的保持原样，
-    // 否则出门被自动选到公网后，重启又被掰回局域网 = 又连不上。
-    const endpoint = isAndroidUA() && cfg.endpoint === QWEN35_DESKTOP_ENDPOINT ? QWEN35_LAN_ENDPOINT : cfg.endpoint
-    if (cfg.endpoint !== endpoint || cfg.model !== model) {
-      writeClassAiConfig({ endpoint, model, apiKey: QWEN35_API_KEY })
+    const baked = QWEN35_API_KEY
+    if (!baked) return
+    if (key === baked) {
+      if (!isLocalGatewayEndpoint(cfg.endpoint)) return
+      const model = LOCAL_MODEL_IDS.has(cfg.model) ? cfg.model : QWEN35_MODEL
+      // 4.4.23：配置里只存「自动」入口（安卓=局域网，桌面=回环）；出门连不上时由原生桥按「局域网 → 公网」候选顺序换路。
+      // 旧版选路写回的公网地址在这里迁回自动。
+      const endpoint = qwen35Endpoint()
+      if (cfg.endpoint !== endpoint || cfg.model !== model) {
+        writeClassAiConfig({ endpoint, model, apiKey: baked })
+      }
+      return
     }
+    if (key === QWEN35_LEGACY_API_KEY && (isLocalGatewayEndpoint(cfg.endpoint) || !cfg.endpoint)) {
+      applyQwen35Preset()
+      return
+    }
+    if (!key) applyQwen35Preset()
   } catch { /* 存储不可用时跳过，不阻塞启动 */ }
 }
 

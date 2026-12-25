@@ -100,6 +100,41 @@ export function openAiToolSpecs(): { type: 'function'; function: { name: string;
   }))
 }
 
+/**
+ * 4.4.26 P2-③：按意图裁工具 —— 每轮只下发跟这句话相关的工具组（以前每步都带全部 25 个，body 9–15KB）。
+ * 规则：命中哪组带哪组（多组叠加）；一组都没命中就回全量（宁可不裁，不可错裁漏工具）。
+ * 注意：正则只认「明显属于这组」的说法，不确定的一律不命中。
+ */
+const TOOL_INTENT_GROUPS: { pattern: RegExp; tools: string[] }[] = [
+  { pattern: /课表|课程|上课|几节课|第几节|今天.*(有|上).*课|明天.*(有|上).*课|后天.*(有|上).*课/, tools: ['get_today_courses', 'get_deadline_radar'] },
+  { pattern: /待办|截止|\bddl\b|deadline|倒数日|考试|要交|作业|提醒/, tools: ['get_deadline_radar', 'list_todos', 'list_exams', 'add_todo', 'complete_todo', 'reschedule_todo', 'add_exam', 'add_custom_deadline'] },
+  { pattern: /复习|刷题|错题|题库/, tools: ['get_review_stats'] },
+  { pattern: /资料|笔记|pdf|搜一下|搜索|找一下|读一下|正文|提纲|考点|解析/i, tools: ['search_library', 'read_material_content', 'create_note'] },
+  { pattern: /记账|记一笔|花了|支出|收入|账单|账本|收支/, tools: ['list_ledger', 'add_ledger_entry'] },
+  { pattern: /记住|记得|忘掉|忘了|记忆|偏好|回忆/, tools: ['recall_memory', 'remember_fact', 'forget_memory'] },
+  { pattern: /发帖|发到|发布|社区/, tools: ['publish_cloud_post'] },
+  { pattern: /手机|打开.*(app|应用|微信|qq|学习通)|点一下|点按|滑动|返回键|屏幕|界面|无障碍/i, tools: ['phone_observe', 'phone_tap', 'phone_swipe', 'phone_back', 'phone_launch_app', 'phone_list_apps'] },
+]
+
+/** 按这句话挑出来的工具名；null = 没命中任何意图（调用方回全量）。 */
+export function selectAgentToolNamesForText(userText: string): string[] | null {
+  const picked = new Set<string>()
+  for (const group of TOOL_INTENT_GROUPS) {
+    if (group.pattern.test(userText)) group.tools.forEach(name => picked.add(name))
+  }
+  if (!picked.size) return null
+  const known = AGENT_TOOLS.filter(tool => picked.has(tool.name)).map(tool => tool.name)
+  return known
+}
+
+/** 4.4.26 P2-③：按意图裁过的 tools 参数；没命中意图回全量（和 openAiToolSpecs 一样）。 */
+export function openAiToolSpecsForText(userText: string): ReturnType<typeof openAiToolSpecs> {
+  const names = selectAgentToolNamesForText(userText)
+  if (!names) return openAiToolSpecs()
+  const allow = new Set(names)
+  return openAiToolSpecs().filter(spec => allow.has(spec.function.name))
+}
+
 export type ToolRunOutcome = { ok: boolean; content: string; usedMemoryIds?: string[]; wroteMemoryIds?: string[]; wroteMemories?: { id: string; content: string }[] }
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {

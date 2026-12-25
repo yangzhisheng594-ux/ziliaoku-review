@@ -4,6 +4,7 @@ import {
   readClassAiConfig, splitTranscript, writeClassAiConfig,
   type ClassAiConfig, type ClassNoteResult,
 } from './classAi'
+import { LOCAL_GATEWAY_LAN_ENDPOINT, LOCAL_GATEWAY_PUBLIC_ENDPOINT } from './agent/localGateway'
 
 const CONFIG: ClassAiConfig = { endpoint: 'https://example.test/v1', model: 'test-model', apiKey: 'sk-local-test' }
 
@@ -307,5 +308,46 @@ describe('classAi request flow', () => {
     vi.stubGlobal('window', host)
     const record = await fetchTurnRecord('http://192.168.1.101:7777/v1', 't-abc')
     expect(record).toEqual({ id: 't-abc', status: 'done', text: '答案' })
+  })
+})
+
+describe('4.4.23 选路：不再探活，配置入口直发，换路交给原生候选顺序', () => {
+  function gatewayHost(initial: { endpoint: string; model: string; apiKey: string }) {
+    const calls = { setConfig: [] as string[], getUrls: [] as string[], requestUrls: [] as string[] }
+    const saved = { ...initial }
+    const host: Record<string, unknown> = {
+      ZlkAi: {
+        getConfig: () => JSON.stringify(saved),
+        setConfig: (json: string) => { calls.setConfig.push(json); Object.assign(saved, JSON.parse(json)); return true },
+        request: (url: string, _body: string, token: number) => {
+          calls.requestUrls.push(url)
+          setTimeout(() => (host.__zlkAiCallback as (t: number, text: string) => void)(token, JSON.stringify({ choices: [{ message: { content: '好' } }] })), 5)
+        },
+        get: (url: string, token: number) => {
+          calls.getUrls.push(url)
+          setTimeout(() => (host.__zlkAiCallback as (t: number, text: string) => void)(token, JSON.stringify({ object: 'list', entry: 'lan', data: [] })), 5)
+        },
+      },
+    }
+    vi.stubGlobal('window', host)
+    return { calls, saved }
+  }
+
+  it('配置是局域网「自动」入口时直接发局域网，不再额外探活 /v1/models（4.4.22 探活超时就锁死公网）', async () => {
+    const { calls, saved } = gatewayHost({ endpoint: LOCAL_GATEWAY_LAN_ENDPOINT, model: 'qwen35', apiKey: 'gw' })
+    await callRawChatCompletion({ messages: [{ role: 'user', content: '你好' }] })
+    expect(calls.requestUrls[0]).toBe('http://192.168.1.101:7777/v1/chat/completions')
+    expect(calls.getUrls).toEqual([])
+    expect(saved.endpoint).toBe(LOCAL_GATEWAY_LAN_ENDPOINT)
+    expect(calls.setConfig).toEqual([])
+  })
+
+  it('配置里是旧公网地址也照原样发，不探活、不写回配置', async () => {
+    const { calls, saved } = gatewayHost({ endpoint: LOCAL_GATEWAY_PUBLIC_ENDPOINT, model: 'qwen35', apiKey: 'gw' })
+    await callRawChatCompletion({ messages: [{ role: 'user', content: '你好' }] })
+    expect(calls.requestUrls[0]).toBe('https://aijiayouzhan.com/v1/chat/completions')
+    expect(calls.getUrls).toEqual([])
+    expect(saved.endpoint).toBe(LOCAL_GATEWAY_PUBLIC_ENDPOINT)
+    expect(calls.setConfig).toEqual([])
   })
 })

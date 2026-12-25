@@ -222,6 +222,9 @@ html.fb-preview .fb-root.is-open {
 .fb-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 .fb-tools em { font-style: normal; font-size: 0.625rem; padding: 1px 6px; border-radius: 999px; background: var(--c-fb-paper-2); color: var(--c-fb-ink-2); border: 1px solid var(--c-fb-line-neutral); }
 .fb-tools em.is-fail { background: var(--c-fb-red-50); color: var(--c-fb-red-700); border-color: var(--c-fb-red-100); }
+.fb-retry-result { margin-top: 6px; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--c-fb-line-neutral); background: var(--c-fb-white); color: var(--c-fb-ink-2); font-size: 0.75rem; cursor: pointer; }
+.fb-retry-result:hover { background: var(--c-fb-paper-2); color: var(--c-fb-ink); }
+.fb-retry-result:disabled { opacity: 0.5; cursor: default; }
 
 .fb-approval { background: var(--c-fb-amber-50); border: 1px solid var(--c-fb-amber-300); border-radius: 14px; padding: 10px 12px; font-size: 0.781rem; color: var(--c-fb-amber-900); }
 .fb-approval b { display: block; font-size: 0.781rem; color: var(--c-fb-amber-800); margin-bottom: 4px; }

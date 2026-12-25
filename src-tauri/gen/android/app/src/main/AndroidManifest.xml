@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 4.4.24：Android 17（API 37）起访问局域网要运行时权限 ACCESS_LOCAL_NETWORK。
+         不给就连不上同 Wi-Fi 的电脑网关（192.168.1.101:7777），连接会被系统拦到超时，只能走公网隧道。 -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- 应用内更新：下载 APK 后唤起系统安装器；是否允许安装由用户在系统设置里决定 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 手机版课堂录音：录音 + 系统语音识别都依赖麦克风 -->

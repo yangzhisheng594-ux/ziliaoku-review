@@ -2,7 +2,8 @@
  * 只依赖 OpenAI 兼容的 /chat/completions；不引入 SDK，也不碰后端。
  * 安卓走原生 ZlkAi 桥（HttpURLConnection + Keystore 存 Key），其它环境走 fetch + localStorage。
  */
-import { LOCAL_GATEWAY_PUBLIC_ENDPOINT, gatewayAlternatesForUrl, isLocalGatewayEndpoint } from './agent/localGateway'
+import { gatewayAlternatesForUrl, isLocalGatewayEndpoint } from './agent/localGateway'
+import { AgentError, kindForHttpStatus, toAgentError, type AgentErrorInit } from './agent/agentError'
 import { SseChatAccumulator } from './agent/sseChat'
 import { errorDetail, newCallId, trace } from './agent/zlkTrace'
 
@@ -21,14 +22,18 @@ export const CHUNK_SIZE = 4200
 const CHUNK_SUMMARY_LIMIT = 400
 // 冷启动要等模型加载 ~30 秒，再加上工具调用多轮生成，120 秒会把长回答砍断；放到 4 分钟。
 const REQUEST_TIMEOUT_MS = 240000
+/** 4.4.22：错误文案必须跟着真实超时走，别再写死「120 秒」误导排查。 */
+const REQUEST_TIMEOUT_SECONDS = Math.round(REQUEST_TIMEOUT_MS / 1000)
 
 type ZlkAiBridge = {
   getConfig(): string
   setConfig(json: string): boolean
-  /** turnId：这一轮的存档 id（P2），原生端放进 X-Zlk-Turn 请求头；callId：4.4.18 全链路追踪用（老安装包没有这个参数）。 */
+  /** turnId：这一轮的存档 id（P2），原生端放进 X-Zlk-Turn 请求头；callId：4.4.18 全链路追踪 / 4.4.25 网关按 X-Zlk-Call 幂等。 */
   request(url: string, body: string, token: number, turnId?: string, callId?: string): void
   /** 面板类 GET（P2 取回一轮对话的存档）；老安装包没有这个方法。 */
   get?(url: string, token: number): void
+  /** 4.4.25：认证 POST（网关取消接口 POST /agent/cancel/<callId>）；老安装包没有。 */
+  post?(url: string, body: string, token: number): void
   /** 4.4.18：把 JS 侧阶段日志落到 logcat（tag=ZlkTrace）。 */
   trace?(callId: string, stage: string, detail: string): void
   /** 4.4.19 规则4：取消时真的断开连接，别让旧请求占着电脑上的模型。 */
@@ -217,21 +222,31 @@ export function formatClassNoteMarkdown(title: string, result: ClassNoteResult):
   return `# ${cleanTitle} · 课堂整理\n\n> 自动整理自课堂转写，可直接修改。\n\n## 课堂摘要\n\n${result.summary}\n\n## 考点清单\n\n${points}\n\n## 复习卡\n\n${cards}\n`
 }
 
-function describeHttpError(status: number, body: string): string {
+function extractErrorDetail(body: string): string {
   let detail = ''
   try {
-    const parsed = JSON.parse(body) as { error?: { message?: string } | string; message?: string }
+    const parsed = JSON.parse(body) as { error?: { message?: string; code?: string } | string; message?: string }
     if (typeof parsed.error === 'string') detail = parsed.error
     else if (parsed.error && typeof parsed.error === 'object' && typeof parsed.error.message === 'string') detail = parsed.error.message
     else if (typeof parsed.message === 'string') detail = parsed.message
   } catch {
     detail = body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
   }
-  const suffix = detail ? `：${detail.slice(0, 180)}` : ''
-  if (status === 401 || status === 403) return `模型接口拒绝访问（HTTP ${status}）${suffix}，检查 API Key`
-  if (status === 404) return `模型接口地址不对（HTTP 404）${suffix}`
-  if (status === 429) return `模型接口限流或额度不足（HTTP 429）${suffix}`
-  return `模型接口报错（HTTP ${status}）${suffix}`
+  return detail.slice(0, 180)
+}
+
+/** 4.4.25 P1-7：HTTP 状态码 → 结构化 AgentError（按 kind 给不同文案，重试也只看 kind）。 */
+export function httpAgentError(status: number, body: string, extra?: { entry?: string }): AgentError {
+  const detail = extractErrorDetail(body)
+  const suffix = detail ? `：${detail}` : ''
+  let message: string
+  if (status === 401 || status === 403) message = `模型接口拒绝访问（HTTP ${status}）${suffix}，检查 API Key`
+  else if (status === 404) message = `模型接口地址不对（HTTP 404）${suffix}`
+  else if (status === 429) message = `请求太频繁被限流了（HTTP 429）${suffix}`
+  else if (status === 409) message = `电脑上还在处理这次调用（HTTP 409）${suffix}`
+  else if (status >= 500) message = `模型接口报错（HTTP ${status}）${suffix}`
+  else message = `模型接口报错（HTTP ${status}）${suffix}`
+  return new AgentError({ kind: kindForHttpStatus(status), http: status, entry: extra?.entry, phase: 'headers', delivered: true, message, detail })
 }
 
 async function fetchRequest(url: string, apiKey: string, body: string): Promise<string> {
@@ -242,11 +257,12 @@ async function fetchRequest(url: string, apiKey: string, body: string): Promise<
     if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`
     const response = await fetch(url, { method: 'POST', headers, body, signal: controller.signal })
     const text = await response.text()
-    if (!response.ok) throw new Error(describeHttpError(response.status, text))
+    if (!response.ok) throw httpAgentError(response.status, text)
     return text
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw new Error('模型请求超过 120 秒没响应，已中止')
-    if (error instanceof TypeError) throw new Error('连不上模型接口，检查网络、接口地址或跨域限制')
+    if (error instanceof AgentError) throw error
+    if (error instanceof Error && error.name === 'AbortError') throw new AgentError({ kind: 'timeout', phase: 'headers', message: `模型请求超过 ${REQUEST_TIMEOUT_SECONDS} 秒没响应，已中止` })
+    if (error instanceof TypeError) throw new AgentError({ kind: 'not_delivered', phase: 'connect', message: '连不上模型接口，检查网络、接口地址或跨域限制' })
     if (error instanceof Error) throw error
     throw new Error('模型请求失败')
   } finally {
@@ -259,6 +275,7 @@ function ensureNativeCallback() {
   const host = window as unknown as {
     __zlkAiCallback?: (token: number, text: string) => void
     __zlkAiChunk?: (token: number, payload: string) => void
+    __zlkAiError?: (token: number, payload: string) => void
   }
   if (!host.__zlkAiCallback) {
     host.__zlkAiCallback = (token: number, text: string) => {
@@ -267,13 +284,33 @@ function ensureNativeCallback() {
       pendingNative.delete(token)
       const output = typeof text === 'string' ? text : ''
       if (pending.callId) trace(pending.callId, 'js-callback', `err=${output.startsWith('ERR:')} bytes=${output.length} deltas=${pending.deltaCount || 0}`)
-      if (output.startsWith('ERR:')) { pending.reject(new Error(output.slice(4).trim() || '模型请求失败')); return }
+      if (output.startsWith('ERR:')) { pending.reject(toAgentError(new Error(output.slice(4).trim() || '模型请求失败'))); return }
       if (pending.stream) {
         // 流式：原生把每个 data 负载经 __zlkAiChunk 送进来，收尾时回空串表示正常结束 → 用累积结果拼整包
         try { pending.resolve(output || pending.stream.toCompletionJson()) } catch (error) { pending.reject(error instanceof Error ? error : new Error(String(error))) }
         return
       }
       pending.resolve(output)
+    }
+  }
+  // 4.4.25 P1-7：新安装包以结构化错误回调（{kind,http,entry,phase,delivered,message}）；老安装包仍走上面的 ERR: 文案兜底
+  if (!host.__zlkAiError) {
+    host.__zlkAiError = (token: number, payload: string) => {
+      const pending = pendingNative.get(token)
+      if (!pending) return
+      pendingNative.delete(token)
+      let raw: Partial<AgentErrorInit> & { kind?: string } = {}
+      try { raw = JSON.parse(typeof payload === 'string' ? payload : '{}') as typeof raw } catch { raw = {} }
+      const err = new AgentError({
+        kind: (raw.kind || 'unknown') as AgentErrorInit['kind'],
+        message: typeof raw.message === 'string' && raw.message ? raw.message : '模型请求失败',
+        http: typeof raw.http === 'number' ? raw.http : undefined,
+        entry: typeof raw.entry === 'string' ? raw.entry : undefined,
+        phase: typeof raw.phase === 'string' ? raw.phase : undefined,
+        delivered: Boolean(raw.delivered),
+      })
+      if (pending.callId) trace(pending.callId, 'js-callback', `err=1 kind=${err.kind} http=${err.http ?? '-'} phase=${err.phase ?? '-'} delivered=${err.delivered ? 1 : 0} deltas=${pending.deltaCount || 0}`)
+      pending.reject(err)
     }
   }
   if (!host.__zlkAiChunk) {
@@ -305,7 +342,7 @@ function nativeRequest(bridge: ZlkAiBridge, url: string, body: string, options?:
       timer = setTimeout(() => {
         if (!pendingNative.has(token)) return
         pendingNative.delete(token)
-        reject(new Error('模型请求超过 120 秒没响应，已中止'))
+        reject(new Error(`模型请求超过 ${REQUEST_TIMEOUT_SECONDS} 秒没响应，已中止`))
       }, REQUEST_TIMEOUT_MS + 5000)
     }
     arm()
@@ -316,8 +353,8 @@ function nativeRequest(bridge: ZlkAiBridge, url: string, body: string, options?:
     pendingNative.set(token, {
       // 4.4.21：用户点了停止 → 原生那头会以「连接被自己掐断」的异常收尾，不能把它当「没连上」报给用户。
       // 取消信号一旦在，任何 resolve/reject 都统一按「已取消」处理，界面才会显示「已停止」而不是红字。
-      resolve: value => { settle(); if (signal?.aborted) reject(new Error('已取消本次请求')); else resolve(value) },
-      reject: error => { settle(); if (signal?.aborted) reject(new Error('已取消本次请求')); else reject(error) },
+      resolve: value => { settle(); if (signal?.aborted) reject(new AgentError({ kind: 'cancelled', message: '已取消本次请求' })); else resolve(value) },
+      reject: error => { settle(); if (signal?.aborted) reject(new AgentError({ kind: 'cancelled', message: '已取消本次请求' })); else reject(error) },
       stream: options?.onDelta ? new SseChatAccumulator() : undefined,
       onDelta: options?.onDelta,
       keepAlive: () => { clearTimeout(timer); arm() },
@@ -348,6 +385,30 @@ function nativeGet(bridge: ZlkAiBridge, url: string): Promise<string> {
     })
     try {
       bridge.get?.(url, token)
+    } catch {
+      clearTimeout(timer)
+      pendingNative.delete(token)
+      reject(new Error('安卓原生请求桥不可用'))
+    }
+  })
+}
+
+/** 4.4.25：原生桥的认证 POST（网关取消接口用），响应原文回给 JS。 */
+function nativePost(bridge: ZlkAiBridge, url: string, body: string): Promise<string> {
+  ensureNativeCallback()
+  const token = ++nativeSeq
+  return new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (!pendingNative.has(token)) return
+      pendingNative.delete(token)
+      reject(new Error('请求超时'))
+    }, 20_000)
+    pendingNative.set(token, {
+      resolve: value => { clearTimeout(timer); resolve(value) },
+      reject: error => { clearTimeout(timer); reject(error) },
+    })
+    try {
+      bridge.post?.(url, body, token)
     } catch {
       clearTimeout(timer)
       pendingNative.delete(token)
@@ -446,8 +507,9 @@ export async function callRawChatCompletion(
   const config = readClassAiConfig()
   if (!config.endpoint.trim()) throw new Error('先在设置里填模型接口地址，或配置云端模型中转')
   if (!config.model.trim()) throw new Error('先在设置里填模型名')
-  const url = chatCompletionsUrl(config.endpoint)
   const localGateway = isLocalGatewayEndpoint(config.endpoint)
+  // 4.4.23：配置入口（安卓=局域网「自动」）直接发；在家局域网直连，出门连接阶段失败由原生桥按候选顺序换公网
+  const url = chatCompletionsUrl(config.endpoint)
   const stream = Boolean(options?.onDelta) && localGateway
   const body = JSON.stringify({
     model: config.model.trim(),
@@ -503,9 +565,10 @@ async function fetchRequestWithSignal(url: string, apiKey: string, body: string,
       lastError = error
       // 已经吐过字就不能换入口重来，否则半截话会从头再说一遍
       if (streamed || index >= candidates.length - 1) throw error
-      // 本机网关的某个入口连不上（比如手机离开了家里 Wi-Fi）→ 自动换公网隧道再试；超时同样要换
-      const message = error instanceof Error ? error.message : ''
-      if (!/连不上模型接口|没响应|网络/.test(message)) throw error
+      // 4.4.22 P0-1：只在「请求肯定没送到」（连不上）时才换下一个入口；
+      // 已经送达后的超时/中断不再换入口重发，免得单 slot 被重复请求占满
+      // 4.4.25 P1-7：按结构化 kind 判断，不再正则匹配中文
+      if (toAgentError(error).kind !== 'not_delivered') throw error
     }
   }
   throw lastError
@@ -520,13 +583,12 @@ async function fetchOnceWithSignal(url: string, apiKey: string, body: string, si
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`
     if (options?.turnId) headers['X-Zlk-Turn'] = options.turnId
+    if (options?.callId) headers['X-Zlk-Call'] = options.callId
     const response = await fetch(url, { method: 'POST', headers, body, signal: controller.signal })
     if (options?.callId) trace(options.callId, 'headers', `http=${response.status} ctype=${(response.headers.get('content-type') || '-').slice(0, 60)}`)
     if (!response.ok) {
       const text = await response.text()
-      const err = new Error(describeHttpError(response.status, text)) as Error & { status?: number }
-      err.status = response.status
-      throw err
+      throw httpAgentError(response.status, text)
     }
     const ctype = (response.headers.get('content-type') || '').toLowerCase()
     if (options?.onDelta && ctype.includes('text/event-stream') && response.body) {
@@ -541,9 +603,10 @@ async function fetchOnceWithSignal(url: string, apiKey: string, body: string, si
     }
     return await response.text()
   } catch (error) {
-    if (signal?.aborted) throw new Error('已取消本次请求')
-    if (error instanceof Error && error.name === 'AbortError') throw new Error('模型请求超过 120 秒没响应，已中止')
-    if (error instanceof TypeError) throw new Error('连不上模型接口，检查网络、接口地址或跨域限制')
+    if (signal?.aborted) throw new AgentError({ kind: 'cancelled', message: '已取消本次请求' })
+    if (error instanceof AgentError) throw error
+    if (error instanceof Error && error.name === 'AbortError') throw new AgentError({ kind: 'timeout', phase: 'headers', message: `模型请求超过 ${REQUEST_TIMEOUT_SECONDS} 秒没响应，已中止` })
+    if (error instanceof TypeError) throw new AgentError({ kind: 'not_delivered', phase: 'connect', message: '连不上模型接口，检查网络、接口地址或跨域限制' })
     throw error
   } finally {
     clearTimeout(timer)
@@ -619,41 +682,8 @@ export async function gatewayGetText(url: string): Promise<string> {
 
 export type TurnRecord = { id?: string; status?: string; text?: string; error?: string; tool_calls?: unknown }
 
-const PRIVATE_HOST_RE = /^http:\/\/(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/
-const GATEWAY_PROBE_MS = 1800
-let gatewayPick: { at: number; endpoint: string } | null = null
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('探测超时')), ms)
-    promise.then(v => { clearTimeout(timer); resolve(v) }, e => { clearTimeout(timer); reject(e) })
-  })
-}
-
 /**
- * 手机上的入口选路：局域网先快探一次（连得上就用，首字最快），连不上直接落公网隧道。
- * 这样出门在外不用手动改地址，回家又自动回局域网。结果缓存 60 秒，不会每句话都探。
- */
-export async function pickGatewayEndpointForDevice(endpoint: string): Promise<string> {
-  if (!isLocalGatewayEndpoint(endpoint)) return endpoint
-  const base = endpoint.trim().replace(/\/+$/, '').replace(/\/v\d+$/i, '')
-  if (!PRIVATE_HOST_RE.test(base)) return endpoint
-  const now = Date.now()
-  if (gatewayPick && now - gatewayPick.at < 60_000) return gatewayPick.endpoint
-  try {
-    const text = await withTimeout(gatewayGetText(`${base}/v1/models`), GATEWAY_PROBE_MS)
-    // 原生桥探活会自动换路，公网穿透成功也会返回 200；只有电脑端明确说自己是被局域网地址访问的，才算局域网通。
-    const probe = JSON.parse(text) as { entry?: string }
-    if (probe?.entry !== 'lan') throw new Error('这次探活走的不是局域网入口')
-    gatewayPick = { at: now, endpoint }
-    return endpoint
-  } catch {
-    gatewayPick = { at: now, endpoint: LOCAL_GATEWAY_PUBLIC_ENDPOINT }
-    return LOCAL_GATEWAY_PUBLIC_ENDPOINT
-  }
-}
-
-/** P2：向电脑端网关要某一轮的存档（turns/<id>.json）；主入口不通就按本机网关的三个入口换路。 */
+ * P2：向电脑端网关要某一轮的存档（turns/<id>.json）；主入口不通就按本机网关的三个入口换路。 */
 export async function fetchTurnRecord(endpoint: string, id: string): Promise<TurnRecord> {
   const base = endpoint.trim().replace(/\/+$/, '').replace(/\/v\d+$/i, '')
   if (!/^https?:\/\//i.test(base)) throw new Error('接口地址不对')
@@ -667,4 +697,35 @@ export async function fetchTurnRecord(endpoint: string, id: string): Promise<Tur
     } catch (error) { lastError = error }
   }
   throw lastError instanceof Error ? lastError : new Error('取不回上一轮结果')
+}
+
+/** 4.4.25：通用认证 POST（只给网关的面板/取消接口用；安卓走原生桥 ZlkAi.post，桌面走 fetch）。 */
+export async function gatewayPostText(url: string, body = '{}'): Promise<string> {
+  const bridge = getBridge()
+  if (bridge?.post) return await nativePost(bridge, url, body)
+  const apiKey = readClassAiConfig().apiKey.trim()
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15_000)
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+    const response = await fetch(url, { method: 'POST', headers, body, signal: controller.signal })
+    const text = await response.text()
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return text
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw new Error('请求超时')
+    throw error instanceof Error ? error : new Error(String(error))
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 4.4.25：按 callId 让电脑端网关取消这次模型调用（POST /agent/cancel/<callId>）；失败不影响本地停止。 */
+export async function cancelGatewayCall(endpoint: string, callId: string): Promise<void> {
+  const base = endpoint.trim().replace(/\/+$/, '').replace(/\/v\d+$/i, '')
+  if (!callId || !/^https?:\/\//i.test(base)) return
+  try {
+    await gatewayPostText(`${base}/agent/cancel/${encodeURIComponent(callId)}`, '{}')
+  } catch { /* 取消失败：连接断开那边也会让网关停 */ }
 }

@@ -66,3 +66,43 @@ export function interpretTurnRecord(record: unknown): { state: TurnRecordState; 
   }
   return { state: 'missing', text: '' }
 }
+
+export type RecoverTurnDeps = {
+  /** 去电脑上问这一轮的结果（turns/<id>.json）。 */
+  getRecord: (id: string) => Promise<unknown>
+  /** 用户按了停止就返回 true，马上放弃取回。 */
+  aborted?: () => boolean
+  now?: () => number
+  sleep?: (ms: number) => Promise<void>
+  timeoutMs?: number
+  missingGraceMs?: number
+  intervalMs?: number
+}
+
+/**
+ * 4.4.22 P0-3：手机这头失败了，但请求可能已经送到电脑、答案也已经算完。
+ * 凭 turnId 轮询电脑上的存档：拿到最终答复就返回文本；电脑报错/只算到一半返回提示文案；
+ * 电脑一直没有这轮记录（超过宽限）或等到超时就返回 null（调用方再按失败展示）。
+ */
+export async function recoverTurnResult(turnId: string, deps: RecoverTurnDeps): Promise<string | null> {
+  const now = deps.now || Date.now
+  const sleep = deps.sleep || ((ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) }))
+  const timeoutMs = deps.timeoutMs ?? 120_000
+  const missingGraceMs = deps.missingGraceMs ?? 20_000
+  const intervalMs = deps.intervalMs ?? 1500
+  const startedAt = now()
+  const deadline = startedAt + timeoutMs
+  while (now() < deadline) {
+    if (deps.aborted?.()) return null
+    try {
+      const { state, text } = interpretTurnRecord(await deps.getRecord(turnId))
+      if (state === 'done') return text
+      if (state === 'error') return `这一轮没能完成：${text}`
+      if (state === 'incomplete') return '上一轮在电脑上只算到一半（还没得到最终答复手机就断了），再问一次吧。'
+      // 刚失败那会儿电脑可能还没把记录落盘，给 20 秒宽限再判「没送到」
+      if (state === 'missing' && now() - startedAt > missingGraceMs) return null
+    } catch { /* 连不上电脑就继续等（手机刚切回 Wi-Fi / 电脑刚醒） */ }
+    await sleep(intervalMs)
+  }
+  return null
+}

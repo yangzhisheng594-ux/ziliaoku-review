@@ -1,5 +1,41 @@
 # 更新日志
 
+## 4.4.26 2026-12-26（实验·待测）— 审查遗留收口：重新取结果 / 原生卡停止 / 裁工具 / 去写死 IP / 网关排队上限 / 取消别名
+
+- 「重新取结果」按钮（TS）：悬浮球失败气泡（status=failed 且带 turnId）下多一个按钮 —— 调 `GET /agent/turn/<id>`：done → 气泡换成答案并补进模型历史；error/incomplete → 换成对应提示；pending → 提示还在算；missing → 提示没送到或过期。同一时间只取一个（retryingId 防连点），样式 `.fb-retry-result`。
+- 原生悬浮卡用户取消入口（Kotlin）：`FloatingBallService` 发送键两态（空闲蓝「↑」/ 回复中红「■」）；点停止 = 置 cancel 标志 + disconnect 当前连接 + 后台 POST `/agent/cancel/<callId>`，立即落「已停止。」气泡；`cardTurnSeq` 挡掉停止后迟到的增量与回包。`requestChat/postOnceChat` 把 `isCancelled/onConn` 传给 GatewayTransport，KIND_CANCELLED 统一映射成「已停止。」。
+- 按意图裁工具（P2-③）：`tools.ts` 新增 `TOOL_INTENT_GROUPS`（8 组：课表/待办考试/复习/资料笔记/记账/记忆/发帖/手机）、`selectAgentToolNamesForText`、`openAiToolSpecsForText`；`agentLoop` 每轮按 `userText` 只下发相关工具，一组都没命中回全量 25 个（宁可不裁不可错裁）。
+- 去写死 192.168.1.101（P2-⑤）：TS `localGateway.ts` 读 `VITE_ZLK_GATEWAY_LAN`（缺省 192.168.1.101:7777），任意 `http://主机:7777` 也认作局域网网关并给公网兜底；Kotlin `BuildConfig.ZLK_GATEWAY_LAN`（build.gradle.kts 从 env/.env.local 读）替换 `FloatingBallLogic.gatewayCandidates/gatewayLabel` 与 `FloatingBallService.DEFAULT_ENDPOINT`、回环地址自动替换。注：换到非 192.168.1.101 的 IP 时，`network_security_config.xml` 的明文白名单要同步加该 IP（Android 不允许 IP 段通配）。
+- 网关排队位次 + 并发上限（P2-⑥）：`controller.py` 新增 `_inflight_enter/_leave/_ahead`；`_proxy` 进队，同时在飞超过 `ZLK_INFLIGHT_MAX`（缺省 8）直接 503 `gateway_busy` + `Retry-After: 5`；流式在 200 头后发 `: zlk-queue ahead=N`，保活线程发现位次变化再播报；`_call_start(cid, turn)` 记 turn。
+- 取消接口别名：`POST /agent/turn/<id>/cancel` 与 `/agent/cancel/<callId>` 共用一套逻辑（`<id>` 是 callId 直接取消；是 turn id 则扫 `calls/` 里 `turn==id` 的调用一起取消）。
+- 测试：`tools.test.ts` 新增 3 条裁工具断言（7/7 过）；`FloatingBallLogicTest` 新增 `gatewayLanAddressIsConfigurableNotHardcoded`；tsc 0 错；网关 `py_compile` 过、排队/上限隔离脚本验证（3 槽：0/1/2 入队、第 4 个拒、前面的走了位次递减、leaving 后清空）、真网关冒烟 `/v1/models` 200。
+- 状态：代码+网关已改完并验证，待升版出包装机。
+
+## 4.4.25 2026-12-26（实验·待测）— 审查遗留四件：结构化错误 / 令牌换发限流 / 链路合并 / 幂等取消
+
+- 网关令牌体系（P1-8）：`controller.py` 新增 `tokens.json`（每令牌独立 rpm + enabled，热重载）；模型接口只认令牌，旧 Key 只留作面板登录并被吊销；401 回结构化 `error.code`（missing_key / invalid_key / key_revoked），超限 429 + `Retry-After`。新令牌 app-main-4425 不进 git：仓库根 `.env.local`（已 gitignore）→ vite 读给 TS、build.gradle.kts 读给 BuildConfig，旧安装启动自动迁到新令牌。
+- 结构化错误（P1-7）：TS 新增 `agentError.ts`（AgentError：kind/http/entry/phase/delivered/retryAfter，retryable）；`classAi.ts` 抛 AgentError、原生 `window.__zlkAiError(token, json)` 回结构化失败；Kotlin 统一 `GatewayTransport.Failure` 并转成同一份 JSON。悬浮卡气泡记 status（complete/failed/cancelled）、source（local/gateway/cloud/model）、errorKind、turnId。
+- 唯一传输层（P2）：新建 `GatewayTransport.kt` —— 窗口链路（AiBridge）和原生悬浮卡（FloatingBallService.requestChat / fetchTurnRecord）共用一份候选入口、等头超时、看门狗、SSE 和错误文案；删掉 AiBridge 里旧的一套和 requestChatOnce。
+- callId 幂等 + 取消：手机带 `X-Zlk-Call`（轮次 id 派生）；网关 `calls/<id>.json` 存档，答完再来直接回放（`zlk_replay`）、跑着 409 `call_running`、已取消 409 `call_cancelled`；流式每轮检查取消；新增 `GET /agent/call/<id>`、`POST /agent/cancel/<id>`；TS 停止按钮调 cancelGatewayCall，网关立刻停手并记 `CALL CANCEL`。
+- 顺手修：agentLoop 系统提示日期改用本地日期（以前 UTC，早 8 点前差一天）。
+- 网关补一刀：手机点停止常常先断连接、几十毫秒后才到 `/agent/cancel` —— 客户端已断但 cancel 标记已到，同样按「用户已取消」落盘（以前会记成「客户端已断开」）。
+- 状态：APK 已出（4.4.25 / 4425）；06:36:25 覆盖装一加 13。真机：同 Wi-Fi `entry label=局域网` → `headers http=200 after=51ms`（新令牌通过）→ 流式 36 块完成；长回答点停止 → 原生 `cancelled user-stop` + `js-callback kind=cancelled http=- phase=stream delivered=0`，网关 `CANCEL requested`。详见 `资料哭-4.4.25-验收记录.md`。
+
+## 4.4.24 2026-12-26（实验·待测）— 找到真凶：Android 17 本地网络权限
+
+- 4.4.23 真机 ZlkTrace 实锤：手机先连局域网 `http://192.168.1.101:7777`，1.5 秒后 `connect-fail SocketTimeoutException`，才换到公网隧道；但手机 shell `curl` 同一个地址 15ms 就通（401）。
+- 查 appops 看到 `ACCESS_LOCAL_NETWORK: ignore`——Android 17（targetSdk 37）起，访问局域网要运行时权限 `ACCESS_LOCAL_NETWORK`（NEARBY_DEVICES 组），没给就被系统拦到连接超时。
+- 修复：AndroidManifest 声明该权限；MainActivity 启动时没授权就弹系统授权框（请求码 4703）。用户点「允许」后，同 Wi-Fi 直接走局域网，不再绕公网隧道。
+- （含 4.4.23 全部改动）状态：APK 已出（4.4.24 / 4424）；真机验收结果见 `资料哭-4.4.24-验收记录.md`。
+
+## 4.4.23 2026-12-26（实验·待测）— 同 Wi-Fi 真的走局域网了
+
+- 4.4.22 在手机上发消息前会先「探活」一次电脑（1.8 秒），探不通就整轮锁死公网隧道。真机实测：同 Wi-Fi 下两轮都落到了公网，第二轮公网隧道 20 秒没回响应头直接超时。
+- 现在不发消息前探活了，配置里的局域网入口直接发（电脑端由原生按「局域网 → 公网」顺序、只在连不上时换路）。安卓候选里没意义的 127.0.0.1 也去掉了。
+- 等答案时时能看到卡在哪一步：正在查课表… / 等你确认：… / 工具用完了，等模型接着说… / 正在整理答案…。
+- 点停止后旧回答的尾巴不会再串进新气泡。
+- （含 4.4.22 的版本号文件）状态：已装一加 13（4.4.23 / 4423，06:00:49）；真机实测局域网候选已生效，但被 Android 17 本地网络权限拦到 1.5 秒超时、换公网隧道；已由 4.4.24 修掉。
+
 ## 4.4.11 2026-12-25（实验·待测）— 全屏按住说话：豆包呼吸灯
 
 - 点右上角放大到全屏后按住说话，底部出现豆包同款呼吸灯：一大片椭圆蓝光跟着说话声鼓胀收缩，中间一行「松手发送，上移取消」，下面 51 根对称的圆头细白条（安静时是一排小点，说话时中间鼓起、两头淡出），声波下面一颗半透明圆点。
