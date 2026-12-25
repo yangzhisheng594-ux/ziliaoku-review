@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { LOCAL_GATEWAY_MODELS } from '../lib/agent/localGateway'
 import { applyLocalModelPreset } from '../lib/agent/qwenPreset'
+import { PAIR_CODE_LENGTH, pairGatewayDevice } from '../lib/agent/gatewayPair'
 import { readClassAiConfig, writeClassAiConfig } from '../lib/classAi'
 import { loadAgentSettings, saveAgentSettings } from '../lib/agent/localAgentData'
 import { Group, InfoRow, SubPage, useAgent } from './shared'
@@ -11,6 +12,9 @@ export function ModelPage({ onBack }: { onBack: () => void }) {
   const [agentSettings, setAgentSettings] = useState(() => loadAgentSettings())
   const [modelCfg, setModelCfg] = useState(() => readClassAiConfig())
   const [msg, setMsg] = useState('')
+  const [pairCode, setPairCode] = useState('')
+  const [pairBusy, setPairBusy] = useState(false)
+  const [pairMsg, setPairMsg] = useState('')
   const [prov, setProv] = useState({ name: '', url: '', apiKey: '', note: '' })
 
   const modelLabel = LOCAL_GATEWAY_MODELS.find(item => item.id === modelCfg.model)?.label ?? (modelCfg.model.trim() || '未设置')
@@ -31,6 +35,25 @@ export function ModelPage({ onBack }: { onBack: () => void }) {
     setAgentSettings(next)
     saveAgentSettings(next)
     setMsg('已保存')
+  }
+  // 4.4.27：设备配对 —— 输电脑面板生成的 8 位配对码，换一个设备令牌存本机；以后换令牌不用重装 App
+  const pairNow = async () => {
+    if (pairBusy) return
+    setPairBusy(true)
+    setPairMsg('')
+    try {
+      const res = await pairGatewayDevice(pairCode)
+      setModelCfg(readClassAiConfig())
+      setPairCode('')
+      const next = { ...agentSettings, modelMode: 'direct' as const }
+      setAgentSettings(next)
+      saveAgentSettings(next)
+      setPairMsg(`配对成功：拿到了新令牌（尾号 ${res.tail}），之前的令牌可以在电脑面板吊销`)
+    } catch (error) {
+      setPairMsg(error instanceof Error ? error.message : '配对失败，去电脑面板重新生成配对码')
+    } finally {
+      setPairBusy(false)
+    }
   }
   const addProvider = () => {
     if (!prov.name.trim() && !prov.url.trim()) return
@@ -74,6 +97,33 @@ export function ModelPage({ onBack }: { onBack: () => void }) {
         </div>
         <small className="agent-opt-hint">API Key 明文保存在本机，不会上传，也不会进备份包。</small>
         {msg && <div className="np-banner is-info" style={{ margin: 0 }}>{msg}</div>}
+      </div>
+    </Group>
+
+    <Group title="设备配对">
+      <div className="settings-row settings-row-stack">
+        <div className="np-row" style={{ flexWrap: 'wrap' }}>
+          <input
+            className="np-input"
+            style={{ flex: '1 1 170px', minWidth: 150, letterSpacing: 2 }}
+            placeholder={`电脑面板生成的 ${PAIR_CODE_LENGTH} 位配对码`}
+            aria-label="设备配对码"
+            value={pairCode}
+            maxLength={PAIR_CODE_LENGTH + 2}
+            onChange={e => setPairCode(e.target.value.toUpperCase())}
+          />
+          <button
+            type="button"
+            className="np-btn is-primary"
+            disabled={pairBusy || pairCode.replace(/[^A-Za-z0-9]/g, '').length < PAIR_CODE_LENGTH}
+            onClick={() => void pairNow()}
+          >{pairBusy ? '配对中…' : '配对并换令牌'}</button>
+        </div>
+        <small className="agent-opt-hint">
+          {modelCfg.apiKey.trim() ? `当前令牌尾号 ${modelCfg.apiKey.trim().slice(-4)}；` : '还没拿到令牌；'}
+          在电脑打开面板（7777）→「手机令牌」点「生成配对码」，把 8 位码填到这里换令牌；以后换令牌不用重装 App。
+        </small>
+        {pairMsg && <div className="np-banner is-info" style={{ margin: 0 }}>{pairMsg}</div>}
       </div>
     </Group>
 

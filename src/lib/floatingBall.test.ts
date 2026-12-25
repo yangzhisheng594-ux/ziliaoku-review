@@ -175,13 +175,14 @@ describe('floatingBall 设置与桥接', () => {
 })
 
 describe('qwenPreset 本机模型网关预设', () => {
-  it('桌面端写入 127.0.0.1:7777 与 Qwen4 模型名，并识别为本机模型', () => {
+  it('4.4.27：不再内置令牌；桌面端预设只写地址和模型，Key 留空等设备配对', () => {
+    expect(QWEN35_API_KEY).toBe('')
     expect(qwen35Endpoint()).toBe(QWEN35_DESKTOP_ENDPOINT)
     const cfg = applyQwen35Preset()
-    expect(cfg).toEqual({ endpoint: QWEN35_DESKTOP_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
+    expect(cfg).toEqual({ endpoint: QWEN35_DESKTOP_ENDPOINT, model: QWEN35_MODEL, apiKey: '' })
     expect(readClassAiConfig()).toEqual(cfg)
     expect(isQwen35Config(cfg)).toBe(true)
-    expect(currentModelSummary()).toMatchObject({ configured: true, label: '本机模型', model: QWEN35_MODEL })
+    expect(currentModelSummary()).toMatchObject({ configured: false, label: '未配置模型', model: QWEN35_MODEL })
   })
 
   it('改回其它模型则不再识别为千问 35B，未配置时显示未配置模型', () => {
@@ -191,46 +192,47 @@ describe('qwenPreset 本机模型网关预设', () => {
     expect(currentModelSummary().label).toBe('deepseek-chat')
   })
 
-  it('首次启动未配置时自动连上本机模型；用户已配其它模型则不覆盖', () => {
+  it('首次启动未配置时写好本机网关地址和模型（Key 留空）；用户已配其它模型则不覆盖', () => {
     ensureDefaultModelPreset()
-    expect(currentModelSummary()).toMatchObject({ configured: true, label: '本机模型' })
+    expect(readClassAiConfig()).toEqual({ endpoint: QWEN35_DESKTOP_ENDPOINT, model: QWEN35_MODEL, apiKey: '' })
     writeClassAiConfig({ endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: 'sk-own' })
     ensureDefaultModelPreset()
     expect(readClassAiConfig().model).toBe('deepseek-chat')
   })
 
-  it('手机上存了 127.0.0.1 的预设配置时，启动自动纠正成局域网入口', () => {
+  it('已配对令牌 + 手机上存了 127.0.0.1 的预设配置时，启动自动纠正成局域网入口且令牌不动', () => {
     Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Linux; Android 15)' }, configurable: true })
-    writeClassAiConfig({ endpoint: QWEN35_DESKTOP_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
+    writeClassAiConfig({ endpoint: QWEN35_DESKTOP_ENDPOINT, model: QWEN35_MODEL, apiKey: 'paired-token' })
     ensureDefaultModelPreset()
-    expect(readClassAiConfig()).toEqual({ endpoint: QWEN35_LAN_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
+    expect(readClassAiConfig()).toEqual({ endpoint: QWEN35_LAN_ENDPOINT, model: QWEN35_MODEL, apiKey: 'paired-token' })
   })
 
-  it('4.4.22 P0-4：旧版选路写进配置的公网地址，启动时迁回自动入口（仅内置 Key）', () => {
+  it('4.4.27：已配对令牌 + 手填的公网入口原样保留，不擅自改写', () => {
     Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Linux; Android 15)' }, configurable: true })
-    writeClassAiConfig({ endpoint: LOCAL_GATEWAY_PUBLIC_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
+    writeClassAiConfig({ endpoint: LOCAL_GATEWAY_PUBLIC_ENDPOINT, model: QWEN35_MODEL, apiKey: 'paired-token' })
     ensureDefaultModelPreset()
-    expect(readClassAiConfig()).toEqual({ endpoint: QWEN35_LAN_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
+    expect(readClassAiConfig()).toEqual({ endpoint: LOCAL_GATEWAY_PUBLIC_ENDPOINT, model: QWEN35_MODEL, apiKey: 'paired-token' })
     // 用户自己填的 Key + 公网地址：不归自动选路管，原样保留
     writeClassAiConfig({ endpoint: LOCAL_GATEWAY_PUBLIC_ENDPOINT, model: QWEN35_MODEL, apiKey: 'sk-own' })
     ensureDefaultModelPreset()
     expect(readClassAiConfig().endpoint).toBe(LOCAL_GATEWAY_PUBLIC_ENDPOINT)
   })
 
-  it('4.4.25 P1-8：旧版内置 Key（网关已吊销）启动时自动换成新令牌', () => {
+  it('4.4.27：旧版内置已吊销 Key 启动时清掉（不再自动换发），等设备配对', () => {
     Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (Linux; Android 15)' }, configurable: true })
     writeClassAiConfig({ endpoint: QWEN35_LAN_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_LEGACY_API_KEY })
     ensureDefaultModelPreset()
-    expect(readClassAiConfig()).toEqual({ endpoint: QWEN35_LAN_ENDPOINT, model: QWEN35_MODEL, apiKey: QWEN35_API_KEY })
-    expect(readClassAiConfig().apiKey).not.toBe(QWEN35_LEGACY_API_KEY)
+    expect(readClassAiConfig()).toEqual({ endpoint: QWEN35_LAN_ENDPOINT, model: QWEN35_MODEL, apiKey: '' })
   })
 
-  it('可切换同一个网关的 Gemma / Inkling 模型，端点与 Key 不变，公网入口也识别为网关', () => {
+  it('可切换同一个网关的 Gemma / Inkling 模型，端点与已配对令牌不变，公网入口也识别为网关', () => {
+    writeClassAiConfig({ endpoint: QWEN35_DESKTOP_ENDPOINT, model: QWEN35_MODEL, apiKey: 'paired-token' })
     const gemma = applyLocalModelPreset('Gemma-4-26B-A4B-it')
-    expect(gemma).toEqual({ endpoint: QWEN35_DESKTOP_ENDPOINT, model: 'Gemma-4-26B-A4B-it', apiKey: QWEN35_API_KEY })
+    expect(gemma).toEqual({ endpoint: QWEN35_DESKTOP_ENDPOINT, model: 'Gemma-4-26B-A4B-it', apiKey: 'paired-token' })
     expect(isQwen35Config(gemma)).toBe(false)
     ensureDefaultModelPreset()
     expect(readClassAiConfig().model).toBe('Gemma-4-26B-A4B-it')
+    expect(readClassAiConfig().apiKey).toBe('paired-token')
     expect(isLocalGatewayEndpoint(LOCAL_GATEWAY_PUBLIC_ENDPOINT)).toBe(true)
   })
 

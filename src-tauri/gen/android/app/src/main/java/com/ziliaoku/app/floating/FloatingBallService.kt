@@ -152,8 +152,7 @@ class FloatingBallService : Service() {
         // 4.4.26 P2-⑤：局域网地址不再写死在代码里，构建时读 .env.local 的 VITE_ZLK_GATEWAY_LAN（缺省 192.168.1.101:7777）
         private val DEFAULT_ENDPOINT = BuildConfig.ZLK_GATEWAY_LAN.trim().trimEnd('/').removeSuffix("/v1") + "/v1"
         private const val DEFAULT_MODEL = "Qwen4-35B-A3B-Uncensored"
-        // 4.4.25 P1-8：网关令牌不进仓库 —— 构建时由 build.gradle.kts 从仓库根 .env.local 注入 BuildConfig（读不到就是空串）
-        private val DEFAULT_KEY = BuildConfig.ZLK_GATEWAY_KEY
+        // 4.4.27：APK 不再内置网关令牌 —— 令牌由「设置 → 模型 → 设备配对」用面板配对码换回来，Keystore 加密存 aiKeyEnc
 
         @Volatile private var instance: FloatingBallService? = null
         @Volatile private var appForeground: Boolean = false
@@ -2781,6 +2780,11 @@ class FloatingBallService : Service() {
             addMessage("assistant", "暂时答不了，稍后再试。")
             return
         }
+        // 4.4.27：APK 不再内置令牌，还没配对就别空跑一趟网关
+        if (FloatingBallLogic.isLocalGatewayUrl(url) && cfg.apiKey.isBlank()) {
+            addMessage("assistant", "还没配对电脑令牌：打开资料哭「Personal Agent → 设置 → 模型 → 设备配对」，填电脑面板生成的 8 位配对码。")
+            return
+        }
         val baseSystem = FloatingBallLogic.buildSystemPrompt(
             FloatingBallLogic.cardDigest(cards),
             prefs.getString(KEY_PERSONA_LAYER, "") ?: "",
@@ -2922,10 +2926,8 @@ class FloatingBallService : Service() {
         var endpoint = (p.getString("endpoint", "") ?: "").trim()
         var model = (p.getString("model", "") ?: "").trim()
         val apiKey = decryptKey(p.getString("apiKeyEnc", "") ?: "").trim()
-        // 还没配置过就直接用家里电脑的网关，不要显示「未配模型」让用户手填
-        if (endpoint.isBlank() || apiKey.isBlank()) {
-            return AiCfg(DEFAULT_ENDPOINT, DEFAULT_MODEL, DEFAULT_KEY)
-        }
+        // 4.4.27：不再回退到内置 Key —— 没配对过 apiKey 就是空串，由 startQuery 提示去配对
+        if (endpoint.isBlank()) endpoint = DEFAULT_ENDPOINT
         // 手机上存了电脑回环地址 → 自动换成局域网入口（4.4.26：地址来自 BuildConfig，不再写死）
         if (endpoint.startsWith("http://127.0.0.1:7777")) {
             val lan = BuildConfig.ZLK_GATEWAY_LAN.trim().trimEnd('/').removeSuffix("/v1")

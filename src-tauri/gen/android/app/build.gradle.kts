@@ -14,16 +14,8 @@ val tauriProperties = Properties().apply {
     }
 }
 
-// 4.4.25 P1-8：网关令牌不进仓库——构建时读仓库根 .env.local 的 VITE_ZLK_GATEWAY_KEY（同名环境变量优先），读不到就是空串
-fun zlkGatewayKey(): String {
-    val fromEnv = System.getenv("VITE_ZLK_GATEWAY_KEY")?.trim().orEmpty()
-    if (fromEnv.isNotEmpty()) return fromEnv
-    val envFile = file("../../../../.env.local")
-    if (!envFile.exists()) return ""
-    val props = Properties()
-    envFile.inputStream().use { props.load(it) }
-    return props.getProperty("VITE_ZLK_GATEWAY_KEY", "").trim()
-}
+// 4.4.27：APK 不再内置网关令牌（原 4.4.25 的 ZLK_GATEWAY_KEY 注入已取消）——
+// 令牌由电脑面板「生成配对码 → 手机设备配对」下发，加密存本机，换令牌不用重装。
 
 // 4.4.26 P2-05：家里电脑的局域网网关地址同样不进代码——读 .env.local 的 VITE_ZLK_GATEWAY_LAN（同名环境变量优先），缺省 http://192.168.1.101:7777
 fun zlkGatewayLan(): String {
@@ -51,16 +43,14 @@ android {
         applicationId = "com.ziliaoku.app"
         minSdk = 24
         targetSdk = 37
-        // versionCode 遵循用户版本规范：主×1000 + 次×100 + 修订；4.4.26 → 4426，可覆盖 4.4.24 的 4424。
+        // versionCode 遵循用户版本规范：主×1000 + 次×100 + 修订；4.4.27 → 4427，可覆盖 4.4.24 的 4424。
         versionCode = run {
-            val parts = tauriProperties.getProperty("tauri.android.versionName", "4.4.26").split('.')
+            val parts = tauriProperties.getProperty("tauri.android.versionName", "4.4.27").split('.')
             (parts.getOrNull(0)?.toIntOrNull() ?: 0) * 1000 +
                 (parts.getOrNull(1)?.toIntOrNull() ?: 0) * 100 +
                 (parts.getOrNull(2)?.toIntOrNull() ?: 0)
         }
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "4.4.26")
-        // 4.4.25：网关令牌（旧内置 Key 已吊销）；不进 git，只在构建产物 BuildConfig 里
-        buildConfigField("String", "ZLK_GATEWAY_KEY", "\"${zlkGatewayKey().replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "4.4.27")
         // 4.4.26 P2-⑤：局域网网关地址（可换 IP，不用改代码）
         buildConfigField("String", "ZLK_GATEWAY_LAN", "\"${zlkGatewayLan().trim().trimEnd('/').removeSuffix("/v1").replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         // 只出 arm64：多带三份 sherpa/onnxruntime 的 .so 会白白多出十几 MB

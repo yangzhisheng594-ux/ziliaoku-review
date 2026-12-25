@@ -609,7 +609,7 @@ export function FloatingBallWindow({ initialStyle, embedded = false }: {
 
     if (!useCloud && !hasDirectKey) {
       try {
-        const fallback = '这个我暂时答不了。'
+        const fallback = '还没配对电脑令牌：打开 Personal Agent → 设置 → 模型 → 设备配对，填电脑面板生成的配对码。'
         persistHistory([...historyRef.current, { role: 'user', content: text }, { role: 'assistant', content: fallback }])
         setMsgs(prev => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: fallback, status: 'complete', source: 'local' }])
       } finally {

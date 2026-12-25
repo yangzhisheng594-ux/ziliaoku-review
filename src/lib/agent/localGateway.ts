@@ -5,14 +5,14 @@
  * - 手机同 Wi-Fi：http://192.168.1.101:7777/v1
  * - 公网隧道（Cloudflare 命名隧道，家里电脑长期开机）：https://aijiayouzhan.com/v1
  *
- * 4.4.25 P1-8：网关令牌不再写死在仓库里 —— 构建时从本机 .env.local（已被 .gitignore 忽略）的
- * VITE_ZLK_GATEWAY_KEY 注入；网关那边按设备发令牌、限流、可吊销（tokens.json）。
+ * 4.4.25 P1-8：网关令牌不再写死在仓库里；4.4.27 起连构建时也不再注入内置令牌 ——
+ * 手机在「模型 → 设备配对」输电脑面板生成的 8 位配对码，换到令牌后加密存本机（换令牌不用重装 App）。
  */
 const ENV = (import.meta as unknown as { env?: Record<string, unknown> }).env ?? {}
-const ENV_GATEWAY_KEY = String(ENV.VITE_ZLK_GATEWAY_KEY ?? '').trim()
+/** 4.4.27：不再内置网关令牌（换发走设备配对）；保留导出名只为兼容旧调用点。 */
+export const LOCAL_GATEWAY_API_KEY = ''
 /** 4.4.26 P2-⑤：家里电脑的局域网地址不再写死在代码里 —— 构建时读 .env.local 的 VITE_ZLK_GATEWAY_LAN（缺省 192.168.1.101:7777）。 */
 const ENV_LAN_BASE = String(ENV.VITE_ZLK_GATEWAY_LAN ?? '').trim().replace(/\/+$/, '').replace(/\/v1$/i, '')
-export const LOCAL_GATEWAY_API_KEY = ENV_GATEWAY_KEY
 /** 4.4.24 及之前内置的旧 Key：网关已吊销，只留作把旧安装的配置迁到新令牌。 */
 export const LEGACY_LOCAL_GATEWAY_API_KEY = 'REDACTED_FOR_REVIEW'
 export const LOCAL_GATEWAY_DESKTOP_ENDPOINT = 'http://127.0.0.1:7777/v1'

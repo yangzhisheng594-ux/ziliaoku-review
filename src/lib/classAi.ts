@@ -535,7 +535,7 @@ export async function callRawChatCompletion(
       throw error
     }
   }
-  if (!config.apiKey.trim()) throw new Error('还没填 API Key：到「我 → 设置 → 课堂 AI」填 Key，或在 Agent 设置里切到云端模型中转')
+  if (!config.apiKey.trim()) throw new Error('还没配对电脑令牌：打开「Personal Agent → 设置 → 模型 → 设备配对」，填电脑面板生成的 8 位配对码')
   try {
     const raw = await fetchRequestWithSignal(url, config.apiKey, body, signal, traceOptions)
     return { raw }
@@ -711,7 +711,15 @@ export async function gatewayPostText(url: string, body = '{}'): Promise<string>
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`
     const response = await fetch(url, { method: 'POST', headers, body, signal: controller.signal })
     const text = await response.text()
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    if (!response.ok) {
+      // 4.4.27：把网关给的人话错误（比如配对码不对）带出来，不要只剩一个 HTTP 状态码
+      let detail = ''
+      try {
+        const parsed = JSON.parse(text) as { error?: { message?: string } | string }
+        detail = typeof parsed.error === 'string' ? parsed.error : (parsed.error?.message ?? '')
+      } catch { /* 非 JSON 就报状态码 */ }
+      throw new Error(detail || `HTTP ${response.status}`)
+    }
     return text
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw new Error('请求超时')

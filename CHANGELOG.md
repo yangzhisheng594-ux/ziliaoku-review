@@ -1,5 +1,15 @@
 # 更新日志
 
+## 4.4.27 2026-12-26（实验·待测）— 设备配对下发令牌 + 面板令牌管理（换令牌不重装）
+
+- 网关配对协议（`controller.py`）：面板登录后 `POST /tokens/pair-code` 生成 8 位一次性配对码（10 分钟有效，错码按 IP 限速）；`POST /agent/pair` 用配对码换设备令牌（`secrets.token_urlsafe(32)` 落 `tokens.json`，名字取手机型号，重复自动加后缀）。
+- 面板令牌管理（`controller.py` HTML）：新增「手机令牌」卡片 —— 生成配对码（直接显示大号 8 位码）、令牌列表（名字/尾号/限流/启用状态）、启用/停用（`POST /tokens/set`）、吊销（`POST /tokens/revoke`）。
+- APK 不再内置网关令牌：删掉 `build.gradle.kts` 的 `zlkGatewayKey()` + `BuildConfig.ZLK_GATEWAY_KEY`、`FloatingBallService.DEFAULT_KEY`；`readAiConfig` 没配对时 Key 就是空串。`localGateway.ts` 的 `LOCAL_GATEWAY_API_KEY` 恒为空串（不再读 `VITE_ZLK_GATEWAY_KEY`）。
+- 手机配对入口：`ModelPage.tsx` 新增「设备配对」区 —— 输入 8 位配对码 → 调 `gatewayPostText` POST `/agent/pair`（安卓走原生桥 `ZlkAi.post`，自带局域网→公网候选）→ 拿到的令牌走 `writeClassAiConfig` 存进 Keystore 加密的 `apiKeyEnc`，窗口链路和原生悬浮卡共用。新模块 `src/lib/agent/gatewayPair.ts`。
+- 未配对提示：TS 悬浮窗/`classAi`、原生悬浮卡遇到「本机网关 + 空令牌」直接提示去 设置 → 模型 → 设备配对；`ensureDefaultModelPreset` 不再自动写内置 Key（旧版已吊销 Key 自动清空），已配对令牌/手填 Key 原封不动，平台默认入口（回环↔局域网）继续纠正。
+- 测试：新增 `gatewayPair.test.ts` 4 条；`floatingBall.test.ts` 预设用例按 4.4.27 语义更新；`npx tsc -b` 0 错；Kotlin `compileUniversalDebugKotlin` + `FloatingBallLogicTest` 通过；网关 `py_compile` 通过。
+- 状态：待出包安装 + 真机配对验证。
+
 ## 4.4.26 2026-12-26（实验·待测）— 审查遗留收口：重新取结果 / 原生卡停止 / 裁工具 / 去写死 IP / 网关排队上限 / 取消别名
 
 - 「重新取结果」按钮（TS）：悬浮球失败气泡（status=failed 且带 turnId）下多一个按钮 —— 调 `GET /agent/turn/<id>`：done → 气泡换成答案并补进模型历史；error/incomplete → 换成对应提示；pending → 提示还在算；missing → 提示没送到或过期。同一时间只取一个（retryingId 防连点），样式 `.fb-retry-result`。
@@ -9,7 +19,7 @@
 - 网关排队位次 + 并发上限（P2-⑥）：`controller.py` 新增 `_inflight_enter/_leave/_ahead`；`_proxy` 进队，同时在飞超过 `ZLK_INFLIGHT_MAX`（缺省 8）直接 503 `gateway_busy` + `Retry-After: 5`；流式在 200 头后发 `: zlk-queue ahead=N`，保活线程发现位次变化再播报；`_call_start(cid, turn)` 记 turn。
 - 取消接口别名：`POST /agent/turn/<id>/cancel` 与 `/agent/cancel/<callId>` 共用一套逻辑（`<id>` 是 callId 直接取消；是 turn id 则扫 `calls/` 里 `turn==id` 的调用一起取消）。
 - 测试：`tools.test.ts` 新增 3 条裁工具断言（7/7 过）；`FloatingBallLogicTest` 新增 `gatewayLanAddressIsConfigurableNotHardcoded`；tsc 0 错；网关 `py_compile` 过、排队/上限隔离脚本验证（3 槽：0/1/2 入队、第 4 个拒、前面的走了位次递减、leaving 后清空）、真网关冒烟 `/v1/models` 200。
-- 状态：代码+网关已改完并验证，待升版出包装机。
+- 状态：APK 已出（4.4.26 / 4426），07:04 覆盖装一加 13；真机点按未做。
 
 ## 4.4.25 2026-12-26（实验·待测）— 审查遗留四件：结构化错误 / 令牌换发限流 / 链路合并 / 幂等取消
 

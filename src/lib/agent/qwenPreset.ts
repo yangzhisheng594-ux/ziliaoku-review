@@ -28,13 +28,12 @@ export function isQwen35Config(cfg: ClassAiConfig): boolean {
   return cfg.model === QWEN35_MODEL && isLocalGatewayEndpoint(cfg.endpoint)
 }
 
-/** 写入本机模型配置；modelId 只能是网关支持的三个模型之一。 */
+/** 写入本机模型配置（保留已配对的令牌）；modelId 只能是网关支持的三个模型之一。 */
 export function applyLocalModelPreset(modelId: string = QWEN35_MODEL): ClassAiConfig {
   const model = LOCAL_MODEL_IDS.has(modelId) ? modelId : QWEN35_MODEL
   const current = readClassAiConfig()
-  // 4.4.25：这次构建没注入网关令牌（没有 .env.local）时保留现有 Key，别把可用配置写空
-  const apiKey = QWEN35_API_KEY || current.apiKey
-  return writeClassAiConfig({ endpoint: qwen35Endpoint(), model, apiKey })
+  // 4.4.27：不再内置网关令牌，配对拿到的令牌（或用户自己填的 Key）原样保留
+  return writeClassAiConfig({ endpoint: qwen35Endpoint(), model, apiKey: current.apiKey })
 }
 
 export function applyQwen35Preset(): ClassAiConfig {
@@ -42,34 +41,32 @@ export function applyQwen35Preset(): ClassAiConfig {
 }
 
 /**
- * 启动时确保本地模型配置可用：
- * - 从没配过（Key 为空）→ 写入本机网关预设；
- * - 用的还是 4.4.24 及之前内置的旧 Key（网关已吊销）→ 换成新令牌（4.4.25 P1-8）；
- * - 已是当前令牌，但端点/模型不对（比如手机上存了 127.0.0.1）→ 纠正为当前平台入口；
- * - 用户自己填的其它模型/Key 一律不动；本次构建没注入令牌就什么都不动。
+ * 启动时确保本地模型配置可用（4.4.27 起 APK 不再内置令牌，没令牌就留空等设备配对）：
+ * - 没有令牌 → 写好本机网关的地址和模型，Key 留空，到「模型 → 设备配对」输电脑面板的配对码；
+ * - 用的还是 4.4.24 及之前内置的旧 Key（网关已吊销）→ 清掉它，同样等配对；
+ * - 已有令牌（配对或手填）且指向本机网关 → 只纠正端点/模型，绝不动令牌；
+ * - 用户自己填的其它模型/Key 一律不动。
  */
 export function ensureDefaultModelPreset(): void {
   try {
     const cfg = readClassAiConfig()
     const key = cfg.apiKey.trim()
-    const baked = QWEN35_API_KEY
-    if (!baked) return
-    if (key === baked) {
-      if (!isLocalGatewayEndpoint(cfg.endpoint)) return
+    if (!key || key === QWEN35_LEGACY_API_KEY) {
       const model = LOCAL_MODEL_IDS.has(cfg.model) ? cfg.model : QWEN35_MODEL
-      // 4.4.23：配置里只存「自动」入口（安卓=局域网，桌面=回环）；出门连不上时由原生桥按「局域网 → 公网」候选顺序换路。
-      // 旧版选路写回的公网地址在这里迁回自动。
       const endpoint = qwen35Endpoint()
-      if (cfg.endpoint !== endpoint || cfg.model !== model) {
-        writeClassAiConfig({ endpoint, model, apiKey: baked })
+      if (cfg.endpoint !== endpoint || cfg.model !== model || cfg.apiKey) {
+        writeClassAiConfig({ endpoint, model, apiKey: '' })
       }
       return
     }
-    if (key === QWEN35_LEGACY_API_KEY && (isLocalGatewayEndpoint(cfg.endpoint) || !cfg.endpoint)) {
-      applyQwen35Preset()
-      return
+    if (!isLocalGatewayEndpoint(cfg.endpoint)) return
+    // 公网隧道地址可能是用户自己填的，原样保留；只把「回环 ↔ 局域网」的平台默认纠回自动入口
+    const isPlatformDefault = cfg.endpoint === LOCAL_GATEWAY_DESKTOP_ENDPOINT || cfg.endpoint === LOCAL_GATEWAY_LAN_ENDPOINT
+    const endpoint = isPlatformDefault ? qwen35Endpoint() : cfg.endpoint
+    const model = LOCAL_MODEL_IDS.has(cfg.model) ? cfg.model : QWEN35_MODEL
+    if (cfg.endpoint !== endpoint || cfg.model !== model) {
+      writeClassAiConfig({ endpoint, model, apiKey: key })
     }
-    if (!key) applyQwen35Preset()
   } catch { /* 存储不可用时跳过，不阻塞启动 */ }
 }
 
