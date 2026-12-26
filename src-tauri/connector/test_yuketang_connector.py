@@ -74,6 +74,23 @@ class CourseRecommendationTests(unittest.TestCase):
         ]}
         self.assertFalse(connector._has_courseware(tree))
         self.assertEqual(connector._courseware_count(tree), 0)
+        self.assertFalse(connector._has_exportable_material(tree))
+
+    def test_keeps_exam_only_course_in_recommendations(self):
+        from unittest.mock import patch
+        classroom = {"classroom_id": "25528389", "classroom_name": "2026秋 鱼类学实验", "course_name": "鱼类学实验"}
+        tree = {"chapters": [{"id": 53055319, "leaf_type": 5, "name": "鱼类学实验随堂测验四"}]}
+        connector.clear_course_caches()
+        with patch.object(connector, "get_current_student_courses", return_value=[classroom]), patch.object(connector.ykt, "YktClient"), patch.object(connector.ykt, "get_course_tree", return_value=tree), patch.object(connector.ykt, "discover_lessons", return_value=[]) as discover:
+            courses, trees = connector.get_recommended_student_courses()
+        self.assertEqual(len(courses), 1)
+        self.assertEqual(courses[0]["exam_count"], 1)
+        self.assertEqual(courses[0]["courseware_count"], 0)
+        self.assertEqual(courses[0]["presentation_count"], 0)
+        self.assertFalse(courses[0]["resolution_pending"])
+        self.assertEqual(trees["25528389"]["_resolved_lessons"], [])
+        discover.assert_not_called()
+        connector.clear_course_caches()
 
     def test_sorts_required_major_courses_ahead_of_other_matches(self):
         required = {"course_name": "数据结构", "is_required": True}

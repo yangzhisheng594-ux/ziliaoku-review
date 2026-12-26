@@ -1,6 +1,6 @@
 # 代码审查说明（给 Claude）
 
-本仓库是资料哭 Android 端 Personal Agent 链路在 2026-12-26 的完整代码快照（版本 **4.4.28**，含 4.4.15–4.4.28 修复）。网关令牌/旧 API Key/签名口令均已替换为 REDACTED_FOR_REVIEW。
+本仓库是资料哭 Android 端 Personal Agent 链路在 2026-12-26 的完整代码快照（版本 **4.4.29**，含 4.4.15–4.4.29 修复）。网关令牌/旧 API Key/签名口令均已替换为 REDACTED_FOR_REVIEW。
 
 ## 链路
 手机(OkHttp / HttpURLConnection) → 家里 Windows 电脑网关（7777）→ Basalt 引擎（18080）→ Qwen4-35B-A3B，单 slot，冷启动 28–33 秒。
@@ -24,7 +24,7 @@
 - src-tauri/gen/android/app/src/main/java/com/ziliaoku/app/AiBridge.kt
 - src-tauri/gen/android/app/src/main/java/com/ziliaoku/app/gateway/GatewayTransport.kt（4.4.25：唯一传输层）
 - src-tauri/gen/android/app/src/main/java/com/ziliaoku/app/floating/FloatingBallLogic.kt
-- src-tauri/gen/android/app/src/main/java/com/ziliaoku/app/floating/FloatingBallService.kt（4.4.26：原生卡停止入口）
+- src-tauri/gen/android/app/src/main/java/com/ziliaoku/app/floating/FloatingBallService.kt（4.4.26：原生卡停止入口；4.4.29：16ms 逐字流式节拍器 streamTickRunnable / paintStreamDraft，只改草稿那一条 TextView）
 
 ## 实测症状
 - 同 WiFi 下发一句话：电脑端存档 status=done、elapsed=1.77s；手机端同时显示「还在等电脑上的模型回话… 已等 75 秒」，没出字。
@@ -89,10 +89,12 @@
 | 4.4.26 | ① 失败气泡「重新取结果」按钮（`retryTurnResult`：done 换答案并补历史 / error / incomplete / pending / missing 各有提示）② 原生悬浮卡停止入口：发送键蓝↑↔红■，点了断连 + `POST /agent/cancel/<callId>`，`cardTurnSeq` 丢弃迟到回包 ③ 按意图裁工具：`TOOL_INTENT_GROUPS` 8 组，`openAiToolSpecsForText(userText)`，没命中回全量 25 个 ④ 去写死 IP：`VITE_ZLK_GATEWAY_LAN` / `BuildConfig.ZLK_GATEWAY_LAN`，任意 `http://主机:7777` 认作局域网并给公网兜底 ⑤ 网关（不在本仓库）：并发上限 `ZLK_INFLIGHT_MAX`（缺省 8）超限 503 `gateway_busy`+`Retry-After`，流式 `: zlk-queue ahead=N` 播报排队位次，`POST /agent/turn/<id>/cancel` 取消别名（`_call_start` 记 turn，别名按 turn 扫 calls/） | 上轮遗留 4 问 + 上轮审查 P2-③/⑤/⑥ |
 | 4.4.27 | ① 设备配对下发令牌（换令牌不用重装）：网关面板「手机令牌」卡片生成 8 位配对码（10 分钟一次性，`/agent/pair` 无鉴权但按 IP 5 分钟 20 次失败限速，错码 400 `pair_code_invalid`；领码即 `secrets.token_urlsafe(32)` 落 `tokens.json`，回 `{token,name,rpm}`）；面板新增 `/tokens/pair-code`、`/tokens/set`（启停/rpm）、`/tokens/revoke`（需面板登录）② APK 不再内置令牌：删 `build.gradle.kts` 的 `zlkGatewayKey()`/`BuildConfig.ZLK_GATEWAY_KEY`、`FloatingBallService.DEFAULT_KEY`、`VITE_ZLK_GATEWAY_KEY`；`LOCAL_GATEWAY_API_KEY=''`；未配对时聊天/原生卡/悬浮窗统一提示去「设备配对」③ 手机端 `gatewayPair.ts` + 模型页「设备配对」卡：`normalizePairCode`、`gatewayBaseFromEndpoint`、`deviceNameFromUA`、`pairGatewayDevice` 经原生桥（局域网→公网候选）POST `/agent/pair`，成功写入 `writeClassAiConfig`（原生 `setConfig` 用 Keystore 加密存 `apiKeyEnc`）④ `qwenPreset.ts`：`applyLocalModelPreset` 保留 `apiKey`；`ensureDefaultModelPreset` 无 key/旧内置 key 才清空，只纠回本机/局域网端点、公网地址不动且不动 key | 4.4.26 疑点 1（内置令牌） |
 | 4.4.28 | ① 配对设备名：`AiBridge` 新增 `deviceName()`（读系统 `Settings.Global.DEVICE_NAME`，读不到回退 `Build.MANUFACTURER + Build.MODEL`，截 40 字）；`gatewayPair.ts` 新增 `deviceNameFromBridge()`，`pairGatewayDevice` 优先用原生桥名字、其次 UA —— 修 WebView 缩减 UA 认不出型号、配对后设备名一律「手机」的问题（真机配对日志 `PAIR claimed name='志五的一加 13'`）② `FloatingBall.css` 语音 HUD 写死的 rgba/#fff/#FFF1ED/z-index 30/px 字号改 `theme.css` token（新增 `--c-fb-voice-*` 系列、`--z-30`、rem 字号、`--c-fb-white`），观感不变；`designTokens.test.ts` 4/4 过（3 条历史红灯清零，全量单测 744/744） | 上轮遗留「设备名显示手机」+ 历史单测红 |
+| 4.4.29 | ① 原生悬浮卡逐字流式：旧实现收 SSE 增量后每 90ms `renderMessages()` 重建整个对话列表（一次画上攒下的 3–6 字，看着一段一段蹦）；改为 `streamReceived`（已收全文）/`streamingText`（已上屏前缀）+ 16ms 节拍 `streamTickRunnable`（`STREAM_TICK_MS`），每拍按 `FloatingBallLogic.typewriterStep(backlog)` 推进：欠账 ≤4 每拍 1 字（≈60 字/秒），欠账多时 `min(12, max(2, backlog/5))` 追赶；`paintStreamDraft()` 只改 `streamDraftView` 一条 TextView（`markdownToSpannable`），不重建列表；折叠时 tick 继续推进、展开由 `renderMessages()` 接着画；停止/结束/新请求 `resetStreamDraft()` 清回调与状态；单测 `typewriterStepKeepsOneCharPaceAndCatchesUp` ② 同提交并入雨课堂 Windows 端改动（见 CHANGELOG 4.4.29）| 原生卡「一段一段蹦」≠豆包逐字 |
 
-仍存在、请重点判断的疑点（4.4.28 之后）：
+仍存在、请重点判断的疑点（4.4.29 之后）：
 1. ~~内置令牌~~ 4.4.27 已改成配对码下发 + 面板可吊销/停用/改 rpm（本仓库不含网关 `controller.py`，仅描述协议）；配对接口按 IP 限速（5 分钟 20 次失败），8 位码无字母易混字符，10 分钟一次性 —— 这样的防爆破强度够不够？配对接口走局域网明文 HTTP，同 Wi-Fi 抓包能看到配对码和令牌 —— 是否要接受（家用场景）？
 2. 历史仍每次带 21 条（未做历史裁剪），4.4.26 只裁了 tools（没命中意图时仍回全量 25 个）—— 是否该继续做历史摘要/裁剪？
 3. 原生卡停止只保证本端立刻落「已停止。」+ 后台发 cancel；没等服务端回执（网络慢时可能只是本地停了）。
 4. 网关「排队位次」按同时在飞请求数估算（模型单 slot 的内部队列网关看不到），上限 8 是拍脑袋值 —— 是否合理？
 5. `network_security_config.xml` 明文白名单仍写死 192.168.1.101（Android 不支持 IP 段通配）；换局域网 IP 时要手动加该 IP。
+6. 4.4.29 逐字节拍每 16ms 对已上屏全文重跑一次 `markdownToSpannable`（长回答 >2000 字时 CPU 开销未压测，是否该做增量 span 或限制重解析范围）；`typewriterStep` 追赶系数 1/5、上限 12 字/拍为拍脑袋值。

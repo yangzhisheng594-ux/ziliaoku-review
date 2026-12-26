@@ -58,3 +58,16 @@ button:disabled { cursor: wait; opacity: .64; }
 
 /* 阅读器内提示：系统应用打开失败时贴在正文上方，不用原生弹窗 */
 .reader-export-error { margin: 8px 12px; color: var(--wr-danger); }
+
+.rain-url-import { display: flex; gap: 8px; padding: 12px 14px 0; }
+.rain-url-import input { min-width: 0; flex: 1; height: 38px; border: 1px solid var(--c-e4e7ed); border-radius: 10px; padding: 0 12px; font-size: calc(12px * var(--fs-s, 1)); color: var(--c-353d48); background: var(--c-fff); }
+.rain-direct-tip { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 14px 0; padding: 7px 10px; border-radius: 9px; background: var(--c-edf6ff); color: var(--c-278bea); font-size: calc(12px * var(--fs-s, 1)); }
+.rain-direct-tip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rain-lesson-actions { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+
+.rain-exam-list { display: grid; gap: 6px; margin: 6px 14px 4px; }
+.rain-exam-list .rain-list-title { margin: 0; }
+.rain-exam-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--c-e4e7ed); border-radius: 10px; background: var(--c-fff); }
+.rain-exam-row span { display: grid; gap: 2px; min-width: 0; }
+.rain-exam-row b { font-size: calc(12px * var(--fs-s, 1)); font-weight: 600; color: var(--c-353d48); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rain-exam-row small { font-size: calc(11px * var(--fs-s, 1)); color: var(--c-7e8982); }

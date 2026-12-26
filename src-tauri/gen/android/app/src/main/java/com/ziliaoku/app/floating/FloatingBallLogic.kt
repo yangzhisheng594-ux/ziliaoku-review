@@ -236,6 +236,17 @@ object FloatingBallLogic {
       t.startsWith("上一轮的结果还没取回来")
   }
 
+  /**
+   * 4.4.29：原生悬浮卡逐字上屏，每次画几个字。
+   * 引擎每个 SSE 事件只有 1–4 个字（实测平均 1.54），按 16ms 节奏吐 1 个字就够顺；
+   * 落后多了（隧道一次冲进来一整段）按 1/5 追赶，最多 12 字，避免尾巴拖太久。
+   */
+  fun typewriterStep(backlog: Int): Int {
+    if (backlog <= 0) return 0
+    if (backlog <= 4) return 1
+    return minOf(12, maxOf(2, backlog / 5))
+  }
+
   /** P2：一轮问答的存档 id（放进 X-Zlk-Turn 请求头，电脑端存成 turns/<id>.json，被杀重开凭它取回结果）。 */
   fun newTurnId(now: Long = System.currentTimeMillis()): String {
     val tail = java.util.UUID.randomUUID().toString().replace("-", "").take(6)

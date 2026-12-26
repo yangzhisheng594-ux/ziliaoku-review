@@ -78,14 +78,67 @@ export type RainCourse = {
   teacher_name?: string
   presentation_count?: number
   courseware_count?: number
+  exam_count?: number
   resolution_pending?: boolean
+}
+
+export type RainExam = {
+  leaf_id: string
+  exam_id: string
+  title: string
+  available: boolean
+  reason: string
+}
+
+export type RainExamLink = {
+  exam_id: string
+  classroom_id: string
+  title: string
+  course_name: string
+  classroom_name?: string
+  available: boolean
+  reason: string
+}
+
+export type RainClassroomInfo = {
+  course_name: string
+  classroom_name: string
+  classroom_id?: string
+  course_id?: string
+  university_id?: string
+  platform_id?: number
 }
 
 export type RainLesson = {
   lesson_id: string
   lesson_name: string
   presentation_ids: string[]
-  classroom: { course_name: string; classroom_name: string }
+  activity_id?: string
+  classroom: RainClassroomInfo
+}
+
+export type RainDownloadPayload = {
+  lesson_id: string
+  presentation_id?: string
+  lesson_name?: string
+  course_name?: string
+  classroom_name?: string
+  classroom_id?: string
+  course_id?: string
+  university_id?: string
+  platform_id?: number
+  activity_id?: string
+  source_url?: string
+}
+
+export type RainExamPayload = {
+  exam_id: string
+  classroom_id: string
+  title?: string
+  course_name?: string
+  source_url?: string
+  university_id?: string
+  platform_id?: number
 }
 
 export type RainPlanItem = {
@@ -118,7 +171,7 @@ export const yuketang = {
     json<CoursesBody>(`/courses${refresh ? '?refresh=1' : ''}`, { timeout: 120000 }),
 
   lessons: (classroomId: string) =>
-    json<{ lessons?: RainLesson[]; error?: string }>(
+    json<{ lessons?: RainLesson[]; exams?: RainExam[]; error?: string }>(
       `/lessons?classroom_id=${encodeURIComponent(classroomId)}`,
       { timeout: 90000 },
     ),
@@ -132,6 +185,22 @@ export const yuketang = {
   /** 返回原始 Response，调用方自己读流算进度 */
   download: (payload: { classroom_id: string; lesson_id: string; presentation_id: string }) =>
     request('/download', { method: 'POST', body: payload, timeout: 300000 }),
+
+  resolveUrl: (url: string) =>
+    json<{ lesson?: RainLesson; exam?: RainExamLink; error?: string }>('/resolve-url', {
+      method: 'POST',
+      body: { url },
+      timeout: 90000,
+    }),
+
+  downloadDirect: (payload: RainDownloadPayload) =>
+    request('/download-direct', { method: 'POST', body: payload, timeout: 300000 }),
+
+  questions: (payload: RainDownloadPayload) =>
+    request('/questions', { method: 'POST', body: payload, timeout: 180000 }),
+
+  examQuestions: (payload: RainExamPayload) =>
+    request('/exam-questions', { method: 'POST', body: payload, timeout: 180000 }),
 }
 
 export function describeYuketangError(error: unknown, fallback = '雨课堂暂时没响应'): string {

@@ -1,5 +1,21 @@
 # 更新日志
 
+## 4.4.29 2026-12-26（Windows·已装本机 · Android·已装一加 13）— 原生悬浮卡逐字流式 + 雨课堂补全
+
+- 课程中心不再只认 PPT：收录条件改成「有 PPT 或测验/试卷」。2026 秋《鱼类学实验》之前只有实验和随堂测验、没有 PPT，整门课被过滤掉；现在会显示在列表里（0 份课件 · 1 份测验/试卷）。
+- 课程详情新增「测验与试卷」区：逐条列出 leaf_type=5 的测验/试卷，标明「已开放回顾 / 老师没开放」；开放的可以导出 Markdown（题干、我的作答、分数，老师开放答案时才有正确答案和解析），没开放的按钮置灰并直接写原因。
+- 试卷导出只读、不绕过权限：先看 `/v/exam/cover` 的 `show_perm`、是否交卷、公布时间，通过后才去换考试域凭证读 `show_paper` / `problem_results`；`show_answer=false` 不写答案和解析；旁听生被考试域拒绝时按原话提示。
+- 重修课/课程中心找不到的课：课程中心顶部粘贴浏览器里的课堂报告、课件或试卷链接，课堂链接直接读出课件下载，试卷链接直接导出题目。链接解析补了「不认识的 URL 把 15 位以上长数字当课堂 ID 逐个试」的兜底。
+- 课堂每节课标题旁新增「导出习题」：导出这堂课有权查看的随堂题、我的作答、正确答案/解析（之前已做，随本包一起交付）。
+- 修账号残留：切换雨课堂账号、登录失效时清空直连课件、链接输入框、习题和试卷导出状态，不再残留上一个账号的内容。
+- 已知限制：图片题封面图（`content.cover`）暂不导出；当前账号的测验全部被老师关闭回顾，试卷成功解析只用按公开协议结构的单测验证过，等碰到「开放回顾且非旁听」的真实试卷再复核字段。
+- 验证：连接器 Python 单测 34/34（含新增 `test_exam_export.py`、链接导入与课程筛选回归）；`tsc -b` 0 错；vitest 744/744（94 文件）；真实账号跑 `get_recommended_student_courses` 59 门课，鱼类学实验 `exam_count=1` 正常露出；`/lessons?classroom_id=25528389` 返回「鱼类学实验随堂测验四 · 老师没有开放这份测验/试卷的回顾」；关闭回顾的 2377499 在拿凭证前即被拒。
+- 状态：Windows NSIS 安装包 `资料哭_4.4.29_x64-setup.exe`（20.72 MiB / 21,726,373 bytes / SHA-256 `D73D2285D1C7D4219A4B0053F6949188E658DF9E0BD4E71A50560768CCB3FF09`），静默覆盖装到本机 `D:\资料哭`；启动后 `ziliaoku.exe` 4.4.29、连接器在线（杨志胜），新接口实测返回正确。整改方案见 `docs/qa/雨课堂功能整改方案.md`。
+- 安卓端同版改动：原生悬浮卡逐字流式。旧实现 `FloatingBallService` 收到 SSE 增量后每 90ms 调 `renderMessages()` 重建整个对话列表，一次把攒下的 3–6 个字画出来，看着「一段一段蹦」；现在增量只追加进 `streamReceived`，由 16ms 节拍器（`STREAM_TICK_MS` / `streamTickRunnable`）按 `FloatingBallLogic.typewriterStep(backlog)` 推进 `streamingText`：欠账 ≤4 字每拍 1 字（≈60 字/秒），欠账多时 `min(12, max(2, backlog/5))` 追赶；`paintStreamDraft()` 只改草稿那一条 TextView（`streamDraftView`），不再重建列表；卡片折叠时 tick 继续推进、展开由 `renderMessages()` 接着画；停止/结束/新请求走 `resetStreamDraft()` 清回调与状态。`FloatingBallLogicTest` 新增 `typewriterStepKeepsOneCharPaceAndCatchesUp`。
+- 安卓端验证：`npx tsc -b` 0 错；`npm run test:unit` 94 文件 744/744；`gradlew :app:compileUniversalDebugKotlin :app:testUniversalDebugUnitTest --tests FloatingBallLogicTest` BUILD SUCCESSFUL；`build-android-local.ps1` 成功（build-4429.log，前端 index-B4LPLhAH.js）；`loop.mjs --gates apk,device --no-checkpoint` 2/2 PASS（r010）。真机录屏逐帧统计（25fps 抽帧、草稿区暗像素计数）：流式期间从 13.06s 到 17.22s 几乎每个 40ms 帧都 +30～+100 连续增长，没有停半秒再整段跳。
+- 安卓端真机确认（一加 13，192.168.1.100 → 局域网 192.168.1.101:7777，4.4.29 装后 09:23:43）：冷启模型按需加载 `COLD ensure=35.0s` 后回复上屏；原生悬浮卡「继续呀」一轮 262 字 `headers http=200 after=45ms` → `first-chunk 1091ms` → `chunks=164` → `done-marker after=7009ms` → `render-done chars=262`（SSE 平均 1.6 字/chunk，与旧 90ms 节拍一次画 5 字对比明显）。顺带补上 4.4.26 遗留的「原生卡红键停止」点验：`stop-tap busy=true` → `cancel-entry 局域网` → `cancel-headers http=200 after=74ms` → `cancel-done`，网关记 `CANCEL requested` / `CALL CANCEL after=1.1s`，卡片立刻落「已停止。」。演示录屏：`D:\资料哭\资料哭-4.4.29-逐字流式演示.mp4`。
+- 安卓端状态：APK `资料哭-4.4.29-android-arm64.apk`（33,293,489 bytes / SHA-256 `28E7967ED87D880272875E1309AE9E139D5B810BC66EE6F0084CC84FBB82993B` / versionName 4.4.29 / versionCode 4429 / 证书同 4.4.28 `ad415d8a…364f`），由 loop device 门禁 `adb install -r -g` 覆盖装到一加 13。本包同时含同在 `v4.4.29` 的雨课堂前端改动（tsc/vitest/连接器单测全绿，Windows 已真账号验证；安卓端未逐页点验）。已知边界：逐字每拍对整段 `markdownToSpannable` 重解析，2000 字以上长回答性能未压测；停止不等服务端回执，客户端立即落「已停止。」；`network_security_config.xml` 明文白名单仍写死 192.168.1.101（换 IP 需同步）。
+
 ## 4.4.28 2026-12-26（实验·待测）— 配对显示真实手机名 + 组件样式门禁清零
 
 - 设备名：`AiBridge.kt` 新增 `@JavascriptInterface deviceName()`（读系统设置 `Settings.Global.DEVICE_NAME`，读不到回退 `Build.MANUFACTURER + Build.MODEL`）；`gatewayPair.ts` 新增 `deviceNameFromBridge`，`pairGatewayDevice` 发配对请求时优先带原生桥名字、其次 UA 识别 —— 修 WebView 缩减 UA 认不出型号、配对后设备名一律「手机」的问题。`gatewayPair.test.ts` 加 1 条（共 5 条）。

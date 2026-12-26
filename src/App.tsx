@@ -41,7 +41,7 @@ import { useGridCols, nextGridCols } from './lib/gridDensity'
 import { FLOAT_BALL_CHANGE_EVENT, floatBallCanDraw, isAndroidUA, isNativeFloatBallSupported, isTauriEnv, loadFloatingBallSettings, setDesktopFloatBallWindow, startNativeFloatBall } from './lib/floatingBall'
 import { loadMikaSettings } from './lib/agent/mikaSettings'
 import { FloatingBallWindow } from './FloatingBallWindow'
-import { yuketang, describeYuketangError, YuketangError, type RainState } from './services/yuketang'
+import { yuketang, describeYuketangError, YuketangError, type RainState, type RainLesson, type RainExam, type RainExamPayload } from './services/yuketang'
 import { nextRainState, type RainEvent } from './lib/yuketangState'
 import { RainProgress } from './RainProgress'
 import './RainProgress.css'
@@ -2024,9 +2024,15 @@ export function CoursesPage({ courses, documents, onBack, onCreate, onSelect, se
   const [supported, setSupported] = useState<boolean | null>(null)
   const [connectionState, setConnectionState] = useState<RainState>('checking')
   const [profileName, setProfileName] = useState('')
-  const [rainCourses, setRainCourses] = useState<{ classroom_id: string; course_name: string; classroom_name: string; semester_label?: string; teacher_name?: string; presentation_count?: number; courseware_count?: number; resolution_pending?: boolean }[]>([])
+  const [rainCourses, setRainCourses] = useState<{ classroom_id: string; course_name: string; classroom_name: string; semester_label?: string; teacher_name?: string; presentation_count?: number; courseware_count?: number; exam_count?: number; resolution_pending?: boolean }[]>([])
   const [selectedClassroom, setSelectedClassroom] = useState('')
-  const [lessons, setLessons] = useState<{ lesson_id: string; lesson_name: string; presentation_ids: string[]; classroom: { course_name: string; classroom_name: string } }[]>([])
+  const [lessons, setLessons] = useState<RainLesson[]>([])
+  const [exams, setExams] = useState<RainExam[]>([])
+  const [examBusy, setExamBusy] = useState('')
+  const [directLesson, setDirectLesson] = useState<RainLesson | null>(null)
+  const [urlInput, setUrlInput] = useState('')
+  const [urlBusy, setUrlBusy] = useState(false)
+  const [questionBusy, setQuestionBusy] = useState('')
   const [busyItem, setBusyItem] = useState('')
   const [selectedPpts, setSelectedPpts] = useState<string[]>([])
   const [pptStates, setPptStates] = useState<Record<string, string>>({})
@@ -2059,6 +2065,11 @@ export function CoursesPage({ courses, documents, onBack, onCreate, onSelect, se
         setRainCourses([])
         setSelectedClassroom('')
         setLessons([])
+        setExams([])
+        setDirectLesson(null)
+        setUrlInput('')
+        setQuestionBusy('')
+        setExamBusy('')
         setConnectorError(result.error || '雨课堂登录已失效，请重新扫码登录')
       } else if (result.error) setConnectorError(result.error)
       else {
@@ -2072,6 +2083,11 @@ export function CoursesPage({ courses, documents, onBack, onCreate, onSelect, se
         setRainCourses([])
         setSelectedClassroom('')
         setLessons([])
+        setExams([])
+        setDirectLesson(null)
+        setUrlInput('')
+        setQuestionBusy('')
+        setExamBusy('')
       }
       setConnectorError(describeYuketangError(error, '课程课件没取到'))
     }
@@ -2153,6 +2169,12 @@ export function CoursesPage({ courses, documents, onBack, onCreate, onSelect, se
       setRainCourses([])
       setSelectedClassroom('')
       setLessons([])
+      setExams([])
+      setDirectLesson(null)
+      setUrlInput('')
+      setQuestionBusy('')
+      setExamBusy('')
+      courseRequest.current++
     } catch (error) { setConnectorError(describeYuketangError(error, '切换账号失败')) }
     finally { setBusyItem('') }
   }
@@ -2161,15 +2183,20 @@ export function CoursesPage({ courses, documents, onBack, onCreate, onSelect, se
     if (batchLock.current) return
     const requestId = ++courseRequest.current
     setSelectedClassroom(classroomId)
+    setDirectLesson(null)
     setSelectedPpts([]); setPptStates({}); setPlan({}); setBatchSummary('')
     setLessons([])
+    setExams([])
     setConnectorError('')
     setBusyItem(`course:${classroomId}`)
     try {
       const result = await yuketang.lessons(classroomId)
       if (requestId !== courseRequest.current) return
       if (result.error) setConnectorError(result.error)
-      else setLessons(result.lessons ?? [])
+      else {
+        setLessons(result.lessons ?? [])
+        setExams(result.exams ?? [])
+      }
     } catch (error) { setConnectorError(describeYuketangError(error, '课堂课件没取到')) }
     finally { if (requestId === courseRequest.current) setBusyItem('') }
   }
@@ -2202,7 +2229,7 @@ export function CoursesPage({ courses, documents, onBack, onCreate, onSelect, se
     // 一旦失败 batchLock 就永久为 true，「保存所选」按钮从此点不动，只能杀进程。
     let latestPlan: typeof plan | undefined = plan
     try {
-      if (ids.length > 1) latestPlan = await checkVersions()
+      if (!directLesson && ids.length > 1) latestPlan = await checkVersions()
     } catch (error) {
       setConnectorError(error instanceof Error ? error.message : '对比课件版本失败，请重试')
       window.clearInterval(jobTimer); batchLock.current = false; setBatchRunning(false)
@@ -2228,7 +2255,19 @@ export function CoursesPage({ courses, documents, onBack, onCreate, onSelect, se
         const { lesson, presentationId, id } = jobs[cursor++]
         try {
           update(id, '下载中…')
-      const response = await yuketang.download({ classroom_id: classroomId, lesson_id: lesson.lesson_id, presentation_id: presentationId })
+      const response = directLesson
+        ? await yuketang.downloadDirect({
+          ...lesson.classroom,
+          lesson_id: lesson.lesson_id,
+          lesson_name: lesson.lesson_name,
+          presentation_id: presentationId,
+          activity_id: lesson.activity_id,
+        })
+        : await yuketang.download({ classroom_id: classroomId, lesson_id: lesson.lesson_id, presentation_id: presentationId })
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null) as { error?: string } | null
+        throw new Error(errorBody?.error || `下载失败（HTTP ${response.status}）`)
+      }
       setBatchDetail(`已完成 ${completed} / ${jobs.length} 份 · ${lesson.lesson_name}`)
       const blob = await readWithProgress(response, bytes => {
         const nowMs = Date.now()
@@ -2254,15 +2293,139 @@ export function CoursesPage({ courses, documents, onBack, onCreate, onSelect, se
     finally { window.clearInterval(jobTimer); setBatchRunning(false); setJobSeconds(Math.floor((Date.now() - jobStartedAt) / 1000)); batchLock.current = false }
   }
 
+  const resetLessonSelection = () => {
+    setSelectedPpts([])
+    setPptStates({})
+    setPlan({})
+    setBatchSummary('')
+    setBatchDetail('')
+  }
+
+  const exportExamQuestions = async (payload: RainExamPayload) => {
+    if (examBusy || batchRunning) return
+    setExamBusy(payload.exam_id)
+    setConnectorError('')
+    try {
+      const response = await yuketang.examQuestions(payload)
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: string } | null
+        throw new Error(body?.error || `试卷导出失败（HTTP ${response.status}）`)
+      }
+      const blob = await response.blob()
+      const disposition = response.headers.get('Content-Disposition') ?? ''
+      const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+      const filename = encodedName ? decodeURIComponent(encodedName) : `${payload.title || '测验试卷'}_试卷.md`
+      await onRainImport(new File([blob], filename, { type: 'text/markdown' }), payload.course_name || '雨课堂')
+      setBatchSummary(`试卷已保存：${payload.title || '测验/试卷'}`)
+    } catch (error) {
+      setConnectorError(describeYuketangError(error, '试卷导出失败'))
+    } finally {
+      setExamBusy('')
+    }
+  }
+
+  const resolveLessonUrl = async () => {
+    if (urlBusy || batchRunning) return
+    const url = urlInput.trim()
+    if (!url) {
+      setConnectorError('请粘贴浏览器地址栏里的课堂报告、课件或试卷结果链接')
+      return
+    }
+    const requestId = ++courseRequest.current
+    setUrlBusy(true)
+    setConnectorError('')
+    try {
+      const result = await yuketang.resolveUrl(url)
+      if (requestId !== courseRequest.current) return
+      if (result.error) throw new Error(result.error)
+      if (result.exam) {
+        const exam = result.exam
+        setSelectedClassroom('')
+        setDirectLesson(null)
+        setLessons([])
+        setExams([])
+        resetLessonSelection()
+        if (!exam.available) {
+          setConnectorError(exam.reason || '老师没有开放这份试卷的回顾')
+          return
+        }
+        await exportExamQuestions({
+          exam_id: exam.exam_id,
+          classroom_id: exam.classroom_id,
+          title: exam.title,
+          course_name: exam.course_name || '雨课堂',
+          source_url: url,
+        })
+        return
+      }
+      if (!result.lesson) throw new Error('没有读取到课件')
+      const lesson = result.lesson
+      setSelectedClassroom('')
+      setDirectLesson(lesson)
+      setLessons([lesson])
+      setExams([])
+      resetLessonSelection()
+      setBatchSummary(`链接读取成功：${lesson.lesson_name}`)
+    } catch (error) {
+      if (requestId === courseRequest.current) setConnectorError(describeYuketangError(error, '链接读取失败'))
+    } finally {
+      if (requestId === courseRequest.current) setUrlBusy(false)
+    }
+  }
+
+  const exitDirectLesson = () => {
+    courseRequest.current++
+    setDirectLesson(null)
+    setUrlInput('')
+    setLessons([])
+    setExams([])
+    setSelectedClassroom('')
+    resetLessonSelection()
+  }
+
+  const exportQuestions = async (lesson: RainLesson) => {
+    if (questionBusy || batchRunning) return
+    setQuestionBusy(lesson.lesson_id)
+    setConnectorError('')
+    try {
+      const response = await yuketang.questions({
+        ...lesson.classroom,
+        lesson_id: lesson.lesson_id,
+        lesson_name: lesson.lesson_name,
+        source_url: directLesson?.lesson_id === lesson.lesson_id ? urlInput.trim() : '',
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: string } | null
+        throw new Error(body?.error || `习题导出失败（HTTP ${response.status}）`)
+      }
+      const blob = await response.blob()
+      const disposition = response.headers.get('Content-Disposition') ?? ''
+      const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+      const filename = encodedName ? decodeURIComponent(encodedName) : `${lesson.lesson_name}_习题.md`
+      const course = lesson.classroom.course_name || lesson.classroom.classroom_name
+      await onRainImport(new File([blob], filename, { type: 'text/markdown' }), course)
+      setBatchSummary(`习题已保存：${lesson.lesson_name}`)
+    } catch (error) {
+      setConnectorError(describeYuketangError(error, '习题导出失败'))
+    } finally {
+      setQuestionBusy('')
+    }
+  }
+
   const semesterGroups = rainCourses.reduce<Record<string, typeof rainCourses>>((groups, course) => { const key = course.semester_label || '未注明学期'; (groups[key] ??= []).push(course); return groups }, {})
   return <section><button type="button" className="back-link" onClick={onBack}><ChevronLeft size={17} />返回导入</button><PageHeading title="课程中心" actions={<button type="button" className="button button-secondary" onClick={onImport}><Upload size={16} />导入本地课件</button>} />
     <TimetablePreview />
     <div className="rain-panel">
       <div className="rain-panel-head"><div className="rain-brand"><span className="rain-brand-icon"><GraduationCap size={19} /></span><span><b>长江雨课堂</b><small>微信确认即完成电脑端授权</small></span></div>{supported === false ? <span className="rain-status">Windows 桌面端</span> : connectionState === 'connected' ? <span className="rain-account-actions"><span className="rain-status online">已连接{profileName ? ` · ${profileName}` : ''}</span><button type="button" className="text-button" onClick={() => void switchAccount()} disabled={busyItem === 'account' || batchRunning || checkingVersions}>{busyItem === 'account' ? '切换中…' : '切换账号'}</button></span> : <span className={`rain-status ${connectionState === 'offline' ? 'offline' : ''}`}>{connectionState === 'waiting_scan' ? '等待微信确认' : connectionState === 'connecting' ? '正在获取二维码' : connectionState === 'error' ? '连接失败' : connectionState === 'offline' ? '雨课堂未连接' : connectionState === 'disconnected' ? '未登录' : '检查连接中'}</span>}</div>
       {supported === false ? <div className="rain-unavailable"><QrCode size={22} /><span><b>扫码导入在电脑版可用</b><small>电脑上存好的课件，手机也能接着读。</small></span></div> : supported === null ? <RainProgress stage={0} detail="正在唤醒雨课堂连接" /> : connectionState === 'connected' ? <div className="rain-picker">
-        <div className="rain-course-list"><div className="rain-list-title">有课件的课程 {rainCourses.length > 0 && <span>{rainCourses.length}</span>}{loadingCourses && <small> · 已用时 {loadSeconds} 秒</small>}<button type="button" className="text-button" onClick={() => void loadRainCourses(true)} disabled={loadingCourses}>刷新</button></div>{loadingCourses ? <RainProgress stage={1} seconds={loadSeconds} detail={rainCourses.length ? `已读到 ${rainCourses.length} 门课，还在往后翻` : '正在按学期拉取课堂和课件'} /> : rainCourses.length ? Object.entries(semesterGroups).map(([semester, group]) => <div className="rain-semester-group" key={semester}><div className="rain-semester-label">{semester}</div>{group.map(course => <button type="button" key={course.classroom_id} className={`rain-course ${selectedClassroom === course.classroom_id ? 'active' : ''}`} disabled={batchRunning || checkingVersions} onClick={() => void selectCourse(course.classroom_id)}><span><b>{course.course_name || course.classroom_name}</b><small>{course.presentation_count ?? 0} 份课件 · {course.classroom_name}{course.teacher_name ? ` · ${course.teacher_name}` : ''}</small></span>{busyItem === `course:${course.classroom_id}` ? <Loading size="sm" /> : <ChevronRight size={16} />}</button>)}</div>) : connectorError ? <p className="rain-error">{connectorError}</p> : <div className="rain-empty">这门课没有课件</div>}</div>
+        <div className="rain-course-list"><div className="rain-list-title">有课件或测验的课程 {rainCourses.length > 0 && <span>{rainCourses.length}</span>}{loadingCourses && <small> · 已用时 {loadSeconds} 秒</small>}<button type="button" className="text-button" onClick={() => void loadRainCourses(true)} disabled={loadingCourses}>刷新</button></div>{loadingCourses ? <RainProgress stage={1} seconds={loadSeconds} detail={rainCourses.length ? `已读到 ${rainCourses.length} 门课，还在往后翻` : '正在按学期拉取课堂和课件'} /> : rainCourses.length ? Object.entries(semesterGroups).map(([semester, group]) => <div className="rain-semester-group" key={semester}><div className="rain-semester-label">{semester}</div>{group.map(course => <button type="button" key={course.classroom_id} className={`rain-course ${selectedClassroom === course.classroom_id ? 'active' : ''}`} disabled={batchRunning || checkingVersions} onClick={() => void selectCourse(course.classroom_id)}><span><b>{course.course_name || course.classroom_name}</b><small>{course.presentation_count ?? 0} 份课件{course.exam_count ? ` · ${course.exam_count} 份测验/试卷` : ''} · {course.classroom_name}{course.teacher_name ? ` · ${course.teacher_name}` : ''}</small></span>{busyItem === `course:${course.classroom_id}` ? <Loading size="sm" /> : <ChevronRight size={16} />}</button>)}</div>) : connectorError ? <p className="rain-error">{connectorError}</p> : <div className="rain-empty">没找到有课件或测验的课程</div>}</div>
         <div className="rain-lesson-list">
-          <div className="rain-list-title">{selectedClassroom ? '本课程课件' : '课程课件'}</div>
+          <div className="rain-url-import">
+            <input value={urlInput} onChange={event => setUrlInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void resolveLessonUrl() }} placeholder="重修课/找不到？粘贴课堂报告、课件或试卷结果链接" aria-label="粘贴雨课堂课件链接" disabled={urlBusy || batchRunning} />
+            <button type="button" className="button button-secondary" onClick={() => void resolveLessonUrl()} disabled={urlBusy || batchRunning}>{urlBusy ? '读取中…' : '按链接读取'}</button>
+          </div>
+          {directLesson && <div className="rain-direct-tip"><span>链接直连：{directLesson.lesson_name}</span><button type="button" className="text-button" onClick={exitDirectLesson} disabled={batchRunning}>返回课程列表</button></div>}
+          <div className="rain-list-title">{selectedClassroom ? '本课程课件' : directLesson ? '链接中的课件' : '课程课件'}</div>
           {lessons.length > 0 && <div className="rain-batch-toolbar">
             <label><input type="checkbox" aria-label="全选可下载课件" checked={selectableItems.length > 0 && selectableItems.every(item => selectedPpts.includes(item.id))} disabled={batchRunning || checkingVersions || !selectableItems.length} onChange={event => setSelectedPpts(event.target.checked ? selectableItems.map(item => item.id) : [])} />全选</label>
             <span>已选 {selectedPpts.length} / {selectableItems.length} 份</span>
@@ -2271,8 +2434,23 @@ export function CoursesPage({ courses, documents, onBack, onCreate, onSelect, se
           </div>}
           {batchRunning && <RainProgress stage={3} detail={batchDetail || '正在准备下载'} seconds={jobSeconds} />}
           {batchSummary && <p role="status" className="rain-batch-summary">{batchSummary}</p>}
+          {exams.length > 0 && <div className="rain-exam-list">
+            <div className="rain-list-title">测验与试卷</div>
+            {exams.map(exam => {
+              const course = rainCourses.find(item => item.classroom_id === selectedClassroom)
+              return <div className="rain-exam-row" key={exam.leaf_id || exam.exam_id}>
+                <span><b>{exam.title}</b><small>{exam.reason}</small></span>
+                <button type="button" className="text-button" disabled={batchRunning || !!examBusy || !exam.available || !exam.exam_id} onClick={() => void exportExamQuestions({
+                  exam_id: exam.exam_id,
+                  classroom_id: selectedClassroom,
+                  title: exam.title,
+                  course_name: course?.course_name || course?.classroom_name || '雨课堂',
+                })}>{examBusy === exam.exam_id ? '导出中…' : exam.available ? '导出题目' : '未开放'}</button>
+              </div>
+            })}
+          </div>}
           {busyItem.startsWith('course:') ? <RainProgress stage={2} detail={lessons.length ? `已找到 ${lessons.length} 节课的课件` : '正在读取这节课的课件'} /> : lessons.length ? lessons.map(lesson => <article key={lesson.lesson_id} className="rain-lesson">
-            <div className="rain-lesson-title"><b>{lesson.lesson_name}</b><small>{lesson.presentation_ids.length} 个 PPT 课件</small></div>
+            <div className="rain-lesson-title"><b>{lesson.lesson_name}</b><span className="rain-lesson-actions"><small>{lesson.presentation_ids.length} 个 PPT 课件</small><button type="button" className="text-button" disabled={batchRunning || !!questionBusy} onClick={() => void exportQuestions(lesson)}>{questionBusy === lesson.lesson_id ? '导出中…' : '导出习题'}</button></span></div>
             {lesson.presentation_ids.map((presentationId, index) => {
               const itemId = `${lesson.lesson_id}:${presentationId}`
               const info = plan[itemId]
@@ -2286,7 +2464,7 @@ export function CoursesPage({ courses, documents, onBack, onCreate, onSelect, se
                 {duplicate && <small className="rain-duplicate-reason">{info.reason}，保留「{source ? source.lesson.lesson_name : duplicate}」（编号 {duplicate.split(':').pop()}）。</small>}
               </div>
             })}
-          </article>) : connectorError ? <p className="rain-error">{connectorError}</p> : <div className="rain-empty">{selectedClassroom ? '这门课没有课件' : '未选课程'}</div>}
+          </article>) : connectorError ? <p className="rain-error">{connectorError}</p> : <div className="rain-empty">{selectedClassroom ? (exams.length ? '这门课没有课件，上面的测验/试卷可以导出' : '这门课没有课件') : directLesson ? '' : '未选课程'}</div>}
         </div>
       </div> : <div className="rain-connect-body">{connectionState === 'waiting_scan' ? <div className="rain-qr"><img src={yuketang.qrUrl(connectionState)} alt="长江雨课堂微信登录二维码" /><span>使用微信扫一扫并确认登录</span></div> : <div className="rain-qr-placeholder"><QrCode size={35} /><span>{connectionState === 'connecting' ? '正在连接雨课堂并获取实时二维码…' : connectionState === 'offline' ? (engineAlive === false ? '雨课堂引擎没在运行' : '雨课堂引擎没响应') : connectionState === 'error' ? '二维码已过期，点下面按钮重新获取' : '使用微信扫码登录雨课堂'}</span></div>}<div className="rain-connect-copy"><b>{connectionState === 'waiting_scan' ? '微信扫码以读取你的课堂' : connectionState === 'offline' ? '雨课堂引擎没连上' : '连接你的雨课堂账号'}</b><p>仅保存在本机</p>{connectorError && <p className="rain-error">{connectorError}</p>}{connectionState === 'offline' && engineAlive !== true ? <button type="button" className="button button-primary" onClick={() => void restartEngine()} disabled={busyItem === 'engine'}><Power size={16} />{busyItem === 'engine' ? '正在启动引擎…' : '启动雨课堂引擎'}</button> : <button type="button" className="button button-primary" onClick={() => void startLogin(connectionState === 'waiting_scan' || connectionState === 'error')} disabled={connectionState === 'connecting'}><QrCode size={16} />{connectionState === 'waiting_scan' ? '刷新二维码' : connectionState === 'connecting' ? '正在连接…' : connectionState === 'error' ? '重新获取二维码' : '微信扫码登录'}</button>}</div></div>}
       {supported && connectorError && connectionState === 'connected' && <p className="rain-error rain-error-bottom">{connectorError}</p>}

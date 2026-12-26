@@ -17,6 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -861,6 +862,708 @@ def download_lesson(client: YktClient, lesson: LessonRecord, output_dir: Path, f
         print(f"已生成：{output_path} ({len(slides)} 页)")
         outputs.append(output_path)
     return outputs
+
+
+class _MarkdownHTMLParser(HTMLParser):
+    _BLOCK_TAGS = {
+        "p", "div", "br", "li", "tr", "table", "section", "article",
+        "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol",
+    }
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: List[str] = []
+        self._skip_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        if tag in {"script", "style"}:
+            self._skip_depth += 1
+            return
+        if self._skip_depth:
+            return
+        attr = dict(attrs)
+        if tag == "img":
+            src = (attr.get("src") or attr.get("data-src") or "").strip()
+            if src:
+                self.parts.append(f"\n\n![题目图片]({urllib.parse.urljoin(BASE_URL, src)})\n\n")
+        if tag in self._BLOCK_TAGS:
+            self.parts.append("\n")
+        if tag in {"td", "th"}:
+            self.parts.append(" | ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in {"script", "style"}:
+            self._skip_depth = max(0, self._skip_depth - 1)
+            return
+        if self._skip_depth:
+            return
+        if tag in self._BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip_depth and data:
+            self.parts.append(data)
+
+    def text(self) -> str:
+        value = "".join(self.parts).replace("\xa0", " ")
+        value = re.sub(r"[ \t\r\f\v]+", " ", value)
+        value = re.sub(r"\n[ \t]+", "\n", value)
+        value = re.sub(r"\n{3,}", "\n\n", value)
+        return value.strip()
+
+
+def html_to_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        value = str(value)
+    if "<" not in value and ">" not in value:
+        return value.strip()
+    try:
+        parser = _MarkdownHTMLParser()
+        parser.feed(value)
+        parser.close()
+        return parser.text()
+    except Exception:
+        return re.sub(r"<[^>]+>", "", value).replace("\xa0", " ").strip()
+
+
+def answer_to_text(value: Any) -> str:
+    if value is None or value == "":
+        return ""
+    if isinstance(value, bool):
+        return "正确" if value else "错误"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str):
+        return html_to_text(value)
+    if isinstance(value, list):
+        return "、".join(filter(None, (answer_to_text(item) for item in value)))
+    if isinstance(value, dict):
+        for key in ("text", "value", "answer", "content", "key", "name"):
+            if key in value:
+                text = answer_to_text(value[key])
+                if text:
+                    return text
+    return ""
+
+
+def _problem_type_name(problem: Dict[str, Any]) -> str:
+    mapping = {1: "单选题", 2: "多选题", 3: "投票题", 4: "填空题", 5: "主观题", 6: "判断题"}
+    raw = problem.get("problemType") or problem.get("problem_type") or 0
+    try:
+        return mapping.get(int(raw), f"题型 {raw}")
+    except (TypeError, ValueError):
+        return "题目"
+
+
+def _question_content(row: Dict[str, Any]) -> Dict[str, Any]:
+    content = row.get("content")
+    if not isinstance(content, dict):
+        content = row.get("problem")
+    if not isinstance(content, dict):
+        content = row
+    return content
+
+
+def collect_lesson_questions(
+    client: YktClient,
+    lesson_id: str,
+    context: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    context = context or {}
+    front_time = int(time.time() * 1000)
+    response = client.get_json(
+        "/api/v3/classroom-report/student/detail",
+        {"lesson_id": lesson_id, "front_time": front_time},
+        context,
+    )
+    if not isinstance(response, dict) or response.get("code") not in (None, 0):
+        raise ApiError((response or {}).get("msg", "读取课堂习题失败"))
+    data = response.get("data") if isinstance(response.get("data"), dict) else {}
+    detail = data.get("detail") if isinstance(data.get("detail"), dict) else {}
+    identity_id = str(detail.get("identityId") or "")
+
+    ordered_ids: List[str] = []
+    contents: Dict[str, Dict[str, Any]] = {}
+    records: Dict[str, Dict[str, Any]] = {}
+
+    def remember(row: Any) -> None:
+        if not isinstance(row, dict):
+            return
+        content = _question_content(row)
+        problem_id = str(content.get("problemId") or row.get("problemId") or row.get("prob") or "")
+        if not problem_id:
+            return
+        if problem_id not in contents:
+            ordered_ids.append(problem_id)
+            contents[problem_id] = content
+            records[problem_id] = row
+            return
+        old = contents[problem_id]
+        if not html_to_text(old.get("body")) and html_to_text(content.get("body")):
+            contents[problem_id] = content
+        records[problem_id] = {**records.get(problem_id, {}), **row}
+
+    try:
+        review = client.get_json(
+            "/api/v3/classroom-report/student/review",
+            {"lesson_id": lesson_id, "front_time": front_time},
+            context,
+        )
+        timeline = ((review or {}).get("data") or {}).get("timelineList") or []
+        for row in timeline:
+            if isinstance(row, dict) and (row.get("sendProblem") or row.get("type") == "problem"):
+                remember(row)
+    except Exception:
+        # 时间线只影响题目顺序；无回顾权限时仍可使用学生作答列表。
+        pass
+
+    for row in ((data.get("problem") or {}).get("studentList") or []):
+        remember(row)
+
+    questions: List[Dict[str, Any]] = []
+    for problem_id in ordered_ids:
+        initial_content = contents[problem_id]
+        initial_record = records.get(problem_id, {})
+        answer_data: Dict[str, Any] = {}
+        answer_error = ""
+        if not identity_id:
+            answer_error = "未取得当前账号的课堂身份信息，只能导出题干。"
+        else:
+            try:
+                answer_response = client.get_json(
+                    "/api/v3/classroom-report/problem/student-answer",
+                    {
+                        "lesson_id": lesson_id,
+                        "problemId": problem_id,
+                        "identityId": identity_id,
+                        "front_time": int(time.time() * 1000),
+                    },
+                    context,
+                )
+                if isinstance(answer_response, dict) and answer_response.get("code") in (None, 0):
+                    answer_data = answer_response.get("data") or {}
+                else:
+                    answer_error = (answer_response or {}).get("msg", "答题详情暂不可用")
+            except Exception as exc:
+                answer_error = f"答题详情暂不可用：{exc}"
+
+        answer_content = answer_data.get("content") if isinstance(answer_data.get("content"), dict) else None
+        spec = answer_content or initial_content
+        answer_problem = answer_data.get("problem") if isinstance(answer_data.get("problem"), dict) else {}
+        record = {**initial_record, **answer_problem}
+
+        options = []
+        for option in spec.get("options") or []:
+            if isinstance(option, dict):
+                options.append({
+                    "key": str(option.get("key") or "").strip(),
+                    "text": html_to_text(option.get("value") or option.get("body")),
+                })
+
+        score = record.get("score")
+        if not isinstance(score, (int, float)) or score < 0:
+            score = None
+        total_score = spec.get("score", initial_record.get("problemscore"))
+        if not isinstance(total_score, (int, float)) or total_score <= 0:
+            total_score = None
+
+        questions.append({
+            "problem_id": problem_id,
+            "type": _problem_type_name({**initial_record, **spec}),
+            "body": html_to_text(spec.get("body")),
+            "options": options,
+            "my_answer": answer_to_text(record.get("result")),
+            "correct_answer": answer_to_text(spec.get("answer")),
+            "score": score,
+            "total_score": total_score,
+            "correct": record.get("correct") if isinstance(record.get("correct"), bool) else None,
+            "explanation": html_to_text(spec.get("remark")),
+            "error": answer_error,
+        })
+    return questions
+
+
+def render_questions_markdown(
+    questions: List[Dict[str, Any]],
+    course_name: str,
+    lesson_name: str,
+    lesson_id: str,
+    source_url: str = "",
+    *,
+    title_suffix: str = "习题",
+    id_label: str = "课堂 ID",
+    note: str = "",
+) -> str:
+    lines = [f"# {course_name} · {lesson_name} {title_suffix}", "", f"{id_label}：{lesson_id}"]
+    if source_url:
+        lines.append(f"来源链接：{source_url}")
+    lines += [
+        f"导出时间：{time.strftime('%Y-%m-%d %H:%M')}",
+        "",
+        note or f"共 {len(questions)} 题。仅包含当前账号在雨课堂中有权查看的题干、作答、答案与解析。",
+        "",
+    ]
+    for index, question in enumerate(questions, 1):
+        lines += [f"## {index}. {question['type']}", ""]
+        lines.append(question.get("body") or "（题干为空，可能是图片题，请在雨课堂中查看原图）")
+        lines.append("")
+        for option in question.get("options") or []:
+            label = f"{option['key']}." if option.get("key") else ""
+            lines.append(f"- **{label}** {option.get('text', '')}")
+        if question.get("options"):
+            lines.append("")
+        lines.append(f"**我的答案：** {question['my_answer'] or '未返回作答记录'}")
+        if question.get("correct_answer"):
+            lines.append(f"**正确答案：** {question['correct_answer']}")
+        if question.get("score") is not None:
+            score_text = f"{question['score']:g}"
+            if question.get("total_score") is not None:
+                score_text += f" / {question['total_score']:g}"
+            lines.append(f"**得分：** {score_text}")
+        if question.get("correct") is True:
+            lines.append("**判定：** 正确")
+        elif question.get("correct") is False:
+            lines.append("**判定：** 错误")
+        if question.get("explanation"):
+            lines.append(f"**解析：** {question['explanation']}")
+        if question.get("error"):
+            lines.append(f"> {question['error']}")
+        lines.append("")
+    return "\n".join(lines).strip() + "\n"
+
+
+def question_export_filename(course_name: str, lesson_name: str, lesson_id: str) -> str:
+    return f"{sanitize_filename(course_name)}_{sanitize_filename(lesson_name)}_{lesson_id}_习题.md"
+
+
+def exam_export_filename(course_name: str, exam_title: str, exam_id: str) -> str:
+    return f"{sanitize_filename(course_name)}_{sanitize_filename(exam_title)}_{exam_id}_试卷.md"
+
+
+def extract_presentation_ids(info: Dict[str, Any]) -> List[str]:
+    ids = [str(item) for item in (info.get("presentationIds") or []) if item]
+    for key in ("presentations", "presentationList"):
+        for item in info.get(key) or []:
+            if isinstance(item, dict):
+                presentation_id = item.get("id") or item.get("presentationId") or item.get("presentation_id")
+                if presentation_id:
+                    ids.append(str(presentation_id))
+    return list(dict.fromkeys(ids))
+
+
+def lesson_id_candidates_from_url(url: str) -> Tuple[List[str], str]:
+    parsed = urllib.parse.urlparse(url)
+    query = urllib.parse.parse_qs(parsed.query)
+    fallback_classroom = ""
+    candidates: List[str] = []
+
+    def add(value: Any) -> None:
+        value = str(value or "").strip()
+        if value.isdigit() and value not in candidates:
+            candidates.append(value)
+
+    for key in ("lesson_id", "lessonId"):
+        for value in query.get(key, []):
+            add(value)
+    for key in ("classroom_id", "classroomId", "cid"):
+        if query.get(key):
+            fallback_classroom = str(query[key][0]).strip()
+            break
+
+    path = urllib.parse.unquote(parsed.path)
+    report3 = re.search(r"/student-lesson-report/(\d+)/(\d+)/(\d+)", path)
+    if report3:
+        fallback_classroom = fallback_classroom or report3.group(1)
+        add(report3.group(3))
+        add(report3.group(2))
+    report2 = re.search(r"/student-lesson-report/(\d+)/(\d+)", path)
+    if report2:
+        fallback_classroom = fallback_classroom or report2.group(1)
+        add(report2.group(2))
+    fullscreen = re.search(r"/lesson/fullscreen/(?:v\d+/)?(\d+)", path)
+    if fullscreen:
+        add(fullscreen.group(1))
+    if not candidates:
+        # 不认识的链接形态：把路径和查询里 15 位以上的长数字都当候选逐个试，
+        # 课堂 ID 都是 19 位，试错一次代价小于让用户自己找链接规律。
+        for value in re.findall(r"\d{15,}", path + "?" + urllib.parse.unquote(parsed.query)):
+            add(value)
+    return candidates, fallback_classroom
+
+
+def resolve_lesson_from_url(client: YktClient, url: str) -> LessonRecord:
+    url = (url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        raise ApiError("请粘贴完整的雨课堂链接（以 http(s):// 开头）")
+    path = urllib.parse.urlparse(url).path
+    if re.search(r"/(?:v2/web/)?(?:exam|quiz|student-exam|studentQuiz)/", path):
+        raise ApiError("这是试卷/测验链接，请在课程中心对应课程下用「测验与试卷」导出。")
+
+    candidates, fallback_classroom = lesson_id_candidates_from_url(url)
+    if not candidates:
+        raise ApiError("链接里没有识别到课堂 ID。请复制浏览器地址栏中的课堂报告或课件链接。")
+
+    last_error: Optional[Exception] = None
+    for lesson_id in candidates:
+        context = {"classroom_id": fallback_classroom, "platform_id": 3}
+        try:
+            info = get_lesson_info(client, lesson_id, context)
+        except Exception as exc:
+            last_error = exc
+            continue
+        if not info:
+            continue
+        classroom_id = str(info.get("classroomId") or fallback_classroom or "")
+        classroom = {
+            "classroom_id": classroom_id,
+            "course_id": str(info.get("courseId") or ""),
+            "course_name": info.get("courseName") or "链接导入课程",
+            "classroom_name": info.get("classroomName") or "链接导入班级",
+            "university_id": info.get("universityId") or info.get("uv_id") or "",
+            "platform_id": 3,
+        }
+        return LessonRecord(
+            lesson_id=str(info.get("lessonId") or lesson_id),
+            classroom=classroom,
+            lesson_name=info.get("lessonName") or info.get("title") or "未命名课堂",
+            activity_id=str(info.get("activityId") or ""),
+            presentation_ids=extract_presentation_ids(info),
+        )
+    if isinstance(last_error, ApiError):
+        raise last_error
+    raise ApiError("无法通过该链接读取课堂。请确认当前账号能在浏览器中打开该课件。")
+
+
+EXAM_HOST_SUFFIXES = ("yuketang.cn", "xuetangx.com")
+_EXAM_TYPE_NAMES = {1: "单选题", 2: "多选题", 3: "判断题", 4: "填空题", 5: "主观题", 6: "试卷", 9: "外链题"}
+
+
+def _number(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if value == value else None
+    if isinstance(value, str) and value.strip():
+        try:
+            return float(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _nonneg(value: Any) -> Optional[float]:
+    number = _number(value)
+    return number if number is not None and number >= 0 else None
+
+
+def _unwrap_data(response: Any, action: str = "雨课堂接口") -> Dict[str, Any]:
+    if not isinstance(response, dict):
+        raise ApiError(f"{action}返回异常")
+    for key in ("errcode", "error_code", "code"):
+        code = response.get(key)
+        if code in (None, 0, "0"):
+            continue
+        message = response.get("errmsg") or response.get("msg") or response.get("error") or ""
+        if str(code) in ("401", "401000", "403"):
+            raise ApiError("雨课堂登录已失效，请重新扫码登录")
+        raise ApiError(f"{message or (action + '失败')}（{key}={code}）")
+    if response.get("success") is False:
+        raise ApiError(response.get("msg") or f"{action}未成功")
+    data = response.get("data")
+    if not isinstance(data, dict):
+        raise ApiError(f"{action}没有返回数据")
+    return data
+
+
+def exam_review_block_reason(cover: Dict[str, Any]) -> str:
+    """老师/雨课堂不允许回顾时给出直白原因；空字符串表示可以继续读取试卷。"""
+    result = cover.get("result") if isinstance(cover.get("result"), dict) else {}
+    status = result.get("status")
+    if status == 1:
+        return "这场考试还在进行中，交卷后才能回顾。"
+    if status not in (4, 5):
+        return "还没交卷或缺考，雨课堂不提供试卷回顾。"
+    if cover.get("show_perm") is not True:
+        return "老师没有开放这份测验/试卷的回顾，题目不能导出。"
+    release = _nonneg(cover.get("show_score_time"))
+    now = _nonneg(cover.get("server_time")) or time.time() * 1000
+    if release is not None and release > 0 and release > now:
+        return "老师还没到公开试卷回顾的时间。"
+    return ""
+
+
+def exam_ref_from_url(url: str) -> Optional[Tuple[str, str]]:
+    """从雨课堂试卷/结果链接里取 (classroom_id, exam_id)；classroom_id 可能为空。"""
+    raw = (url or "").strip()
+    if not raw.startswith(("http://", "https://")):
+        return None
+    parsed = urllib.parse.urlparse(raw)
+    path = urllib.parse.unquote(parsed.path)
+    if not re.search(r"(exam|quiz|trans|result)", path + "?" + parsed.query, re.I):
+        return None
+    query = urllib.parse.parse_qs(parsed.query)
+    classroom = ""
+    exam = ""
+    for key in ("classroom_id", "classroomId", "cid"):
+        if query.get(key):
+            classroom = str(query[key][0]).strip()
+            break
+    for key in ("exam_id", "examId", "paper_id"):
+        if query.get(key):
+            exam = str(query[key][0]).strip()
+            break
+    pair = re.search(
+        r"/(?:v2/web/)?(?:student-)?(?:exam|quiz|trans|student-exam|studentQuiz|exam-result)/(\d+)/(\d+)",
+        path,
+    )
+    if pair:
+        classroom = classroom or pair.group(1)
+        exam = exam or pair.group(2)
+    if not exam:
+        single = re.search(r"/(?:result|exam)/(\d{5,})", path)
+        if single:
+            exam = single.group(1)
+    if not exam.isdigit():
+        return None
+    return classroom, exam
+
+
+def fetch_exam_cover(
+    client: YktClient,
+    exam_id: str,
+    classroom_id: str,
+    context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    ctx = dict(context or {})
+    if classroom_id:
+        ctx["classroom_id"] = classroom_id
+    response = client.get_json(
+        "/v/exam/cover",
+        {"exam_id": str(exam_id), "classroom_id": str(classroom_id)},
+        ctx,
+    )
+    return _unwrap_data(response, "读取试卷封面失败")
+
+
+def normalize_exam_host(value: Any) -> str:
+    raw = str(value or "").strip() or "https://changjiang-exam.yuketang.cn"
+    parsed = urllib.parse.urlparse(raw if "://" in raw else f"https://{raw}")
+    host = (parsed.hostname or "").lower()
+    allowed = any(host == suffix or host.endswith("." + suffix) for suffix in EXAM_HOST_SUFFIXES)
+    if parsed.scheme != "https" or not host or parsed.port is not None or not allowed:
+        raise ApiError("雨课堂返回了不支持的考试服务地址，请到官网查看。")
+    return host
+
+
+def _login_exam_room(host: str, token: str, user_id: str, exam_id: str) -> Dict[str, str]:
+    jar = http.cookiejar.CookieJar()
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req: Any, fp: Any, code: Any, msg: Any, hdrs: Any, newurl: Any) -> Any:
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), _NoRedirect())
+    next_url = f"https://{host}/result/{exam_id}?isFrom=2"
+    query = urllib.parse.urlencode({
+        "exam_id": exam_id,
+        "user_id": user_id,
+        "crypt": token,
+        "next": next_url,
+        "language": "zh",
+    })
+    try:
+        response = opener.open(f"https://{host}/login?{query}", timeout=30)
+        response.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (301, 302, 303, 307, 308):
+            raise ApiError(f"进入考试回顾失败（HTTP {exc.code}）")
+    except Exception as exc:
+        raise ApiError(f"进入考试回顾失败：{exc}")
+    cookies = {cookie.name: cookie.value for cookie in jar}
+    if not cookies.get("x_access_token"):
+        raise ApiError("雨课堂没有发回考试回顾凭证，可能登录状态已失效。")
+    return cookies
+
+
+def _exam_room_json(host: str, path: str, exam_id: str, cookies: Dict[str, str]) -> Dict[str, Any]:
+    url = f"https://{host}{path}?{urllib.parse.urlencode({'exam_id': exam_id})}"
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json",
+        "x-client": "web",
+        "xtbz": "cloud",
+        "Referer": f"https://{host}/result/{exam_id}?isFrom=2",
+        "Cookie": "; ".join(f"{key}={value}" for key, value in cookies.items()),
+    }
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.build_opener().open(request, timeout=30) as response:
+            raw = response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:200]
+        raise ApiError(f"读取试卷失败（HTTP {exc.code}）{detail}")
+    except Exception as exc:
+        raise ApiError(f"读取试卷失败：{exc}")
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        raise ApiError("试卷接口返回的不是 JSON，可能需要在浏览器里重新确认登录。")
+    return _unwrap_data(payload, "读取试卷失败")
+
+
+def _exam_problem_type(problem: Dict[str, Any]) -> str:
+    type_text = str(problem.get("TypeText") or "").strip()
+    if type_text:
+        return type_text
+    raw = problem.get("ProblemType", problem.get("Type", problem.get("problem_type", 0)))
+    try:
+        code = int(raw)
+    except (TypeError, ValueError):
+        code = 0
+    return _EXAM_TYPE_NAMES.get(code, f"题型 {raw}" if code else "题目")
+
+
+def parse_exam_paper(
+    paper: Dict[str, Any],
+    results: Dict[str, Any],
+    cover: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """把 show_paper.problems 和 problem_results 按 problem_id 对齐。
+
+    实测约定：problem_results 顺序和试卷相反，不能按位置配对；
+    只有封面 show_answer=true 才干展示参考答案和解析。
+    """
+    show_answer = cover.get("show_answer") is True
+    result_rows = results.get("problem_results") if isinstance(results.get("problem_results"), list) else []
+    result_map: Dict[str, Dict[str, Any]] = {}
+    for row in result_rows:
+        if isinstance(row, dict):
+            key = str(row.get("problem_id") or row.get("problemId") or "")
+            if key:
+                result_map[key] = row
+    problems = paper.get("problems") if isinstance(paper.get("problems"), list) else []
+    questions: List[Dict[str, Any]] = []
+    for index, problem in enumerate(problems, 1):
+        if not isinstance(problem, dict):
+            continue
+        problem_id = str(problem.get("problem_id") or problem.get("ProblemID") or index)
+        row = result_map.get(problem_id, {})
+        raw_body = problem.get("Body") if problem.get("Body") is not None else problem.get("body")
+        options = []
+        for raw_option in problem.get("Options") or []:
+            if isinstance(raw_option, dict):
+                key = str(raw_option.get("key") or raw_option.get("name") or "").strip()
+                value = raw_option.get("value") if raw_option.get("value") is not None else raw_option.get("content")
+                options.append({"key": key, "text": html_to_text(value)})
+            else:
+                options.append({"key": "", "text": html_to_text(raw_option)})
+        my_answer = answer_to_text(row.get("result"))
+        if not my_answer and row.get("finished") is False:
+            my_answer = "（未作答）"
+        correct = row.get("correct") if isinstance(row.get("correct"), bool) else None
+        questions.append({
+            "problem_id": problem_id,
+            "type": _exam_problem_type(problem),
+            "body": html_to_text(raw_body),
+            "options": options,
+            "my_answer": my_answer,
+            "correct_answer": (answer_to_text(row.get("answer")) or answer_to_text(problem.get("Answer"))) if show_answer else "",
+            "score": _nonneg(row.get("grade")),
+            "total_score": _nonneg(problem.get("score") if problem.get("score") is not None else problem.get("Score")),
+            "correct": correct,
+            "explanation": html_to_text(problem.get("Remark")) if show_answer else "",
+            "error": "",
+        })
+    return questions
+
+
+def fetch_exam_paper(
+    client: YktClient,
+    exam_id: str,
+    classroom_id: str,
+    context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """只读读取已交卷且老师允许回顾的测验/试卷；任何门禁不通过都直接拒绝。"""
+    exam_id = str(exam_id)
+    classroom_id = str(classroom_id)
+    ctx = dict(context or {})
+    ctx["classroom_id"] = classroom_id
+    cover = fetch_exam_cover(client, exam_id, classroom_id, ctx)
+    blocked = exam_review_block_reason(cover)
+    if blocked:
+        raise ApiError(blocked)
+    token_response = client.request(
+        "/v/exam/gen_token",
+        method="POST",
+        json_body={"exam_id": exam_id, "classroom_id": classroom_id},
+        context=ctx,
+    )
+    token_data = _unwrap_data(token_response, "获取考试回顾凭证失败")
+    token = str(token_data.get("token") or "")
+    user_id = str(token_data.get("user_id") or "")
+    if not token or not user_id:
+        raise ApiError("雨课堂没有返回考试回顾凭证。")
+    host = normalize_exam_host(token_data.get("exam_host"))
+    cookies = _login_exam_room(host, token, user_id, exam_id)
+    room_cover = _exam_room_json(host, "/exam_room/cover", exam_id, cookies)
+    blocked = exam_review_block_reason(room_cover)
+    if blocked:
+        raise ApiError(blocked)
+    paper = _exam_room_json(host, "/exam_room/show_paper", exam_id, cookies)
+    results = _exam_room_json(host, "/exam_room/problem_results", exam_id, cookies)
+    questions = parse_exam_paper(paper, results, room_cover)
+    return {
+        "exam_id": exam_id,
+        "title": str(room_cover.get("title") or cover.get("title") or f"试卷 {exam_id}"),
+        "course_name": str(room_cover.get("course_name") or cover.get("course_name") or ""),
+        "classroom_name": str(room_cover.get("classroom_name") or cover.get("classroom_name") or ""),
+        "show_answer": room_cover.get("show_answer") is True,
+        "description": html_to_text(room_cover.get("description")),
+        "questions": questions,
+    }
+
+
+def list_classroom_exams(client: YktClient, tree: Dict[str, Any], classroom: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """列出一门课里的测验/试卷（leaf_type=5）以及当前账号能不能回顾。"""
+    classroom_id = str(classroom.get("classroom_id") or "")
+    ctx = {
+        "classroom_id": classroom_id,
+        "university_id": classroom.get("university_id") or "",
+        "platform_id": classroom.get("platform_id") or 3,
+    }
+    items: List[Dict[str, Any]] = []
+    for leaf in iter_leaf_nodes(tree or {}):
+        if int(leaf.get("leaf_type") or -1) != 5:
+            continue
+        leaf_id = str(leaf.get("id") or "")
+        title = str(leaf.get("name") or leaf.get("title") or "测验/试卷")
+        if not leaf_id:
+            continue
+        try:
+            info_response = client.get_json(
+                f"/mooc-api/v1/lms/learn/leaf_info/{classroom_id}/{leaf_id}/",
+                {"cid": classroom_id, "term": "latest", "uv_id": str(classroom.get("university_id") or 2803), "classroom_id": classroom_id},
+                ctx,
+            )
+            info = info_response.get("data") if isinstance(info_response, dict) and isinstance(info_response.get("data"), dict) else {}
+            exam_id = str((info.get("content_info") or {}).get("leaf_type_id") or "")
+            if not exam_id:
+                items.append({"leaf_id": leaf_id, "exam_id": "", "title": title, "available": False, "reason": "没读到试卷编号"})
+                continue
+            cover = fetch_exam_cover(client, exam_id, classroom_id, ctx)
+            blocked = exam_review_block_reason(cover)
+            items.append({
+                "leaf_id": leaf_id,
+                "exam_id": exam_id,
+                "title": str(cover.get("title") or title),
+                "available": not blocked,
+                "reason": blocked or "已开放回顾",
+            })
+        except Exception as exc:
+            items.append({"leaf_id": leaf_id, "exam_id": "", "title": title, "available": False, "reason": f"暂时读不到：{exc}"})
+    return items
 
 
 def command_status(_: argparse.Namespace) -> None:

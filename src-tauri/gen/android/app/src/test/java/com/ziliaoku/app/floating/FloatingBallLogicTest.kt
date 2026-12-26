@@ -49,6 +49,18 @@ class FloatingBallLogicTest {
     assertNull(FloatingBallLogic.localAnswer("   ", cards))
   }
 
+  @Test fun typewriterStepKeepsOneCharPaceAndCatchesUp() {
+    // 没落后 / 落后很少：0 或 1 字（16ms 一拍 ≈ 60 字/秒，跟得上引擎 1–4 字一个事件）
+    assertEquals(0, FloatingBallLogic.typewriterStep(0))
+    assertEquals(1, FloatingBallLogic.typewriterStep(1))
+    assertEquals(1, FloatingBallLogic.typewriterStep(4))
+    // 隧道一次冲进来一整段：按 1/5 追，至少 2 字，最多 12 字
+    assertEquals(2, FloatingBallLogic.typewriterStep(5))
+    assertEquals(2, FloatingBallLogic.typewriterStep(10))
+    assertEquals(12, FloatingBallLogic.typewriterStep(200))
+    assertEquals(12, FloatingBallLogic.typewriterStep(9999))
+  }
+
   @Test fun sanitizeReplyStripsLeadingFillerAndKeepsContent() {
     assertEquals("今天没课。", FloatingBallLogic.sanitizeReply("我靠，今天没课。"))
     assertEquals("在。", FloatingBallLogic.sanitizeReply("  卧槽！在。 "))

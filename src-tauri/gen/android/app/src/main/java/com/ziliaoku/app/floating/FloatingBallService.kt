@@ -111,6 +111,8 @@ class FloatingBallService : Service() {
         const val KEY_CAPSULE_IDLE_OPACITY = "capsule_idle_opacity"
         const val KEY_CAPSULE_CARD_SIZE = "capsule_card_size"
         const val KEY_CAPSULE_HIDE_AT_EDGE = "capsule_hide_at_edge"
+        /** 4.4.29：逐字上屏的节拍（毫秒），约一帧。 */
+        const val STREAM_TICK_MS = 16L
         const val KEY_CAPSULE_HIDE_FULLSCREEN = "capsule_hide_fullscreen"
         const val KEY_CAPSULE_HOLD_TO_TALK = "capsule_hold_to_talk"
         const val KEY_CAPSULE_ENTRIES = "capsule_entries"
@@ -223,12 +225,22 @@ class FloatingBallService : Service() {
 
     private val messages = mutableListOf<ChatMsg>()
     private var busy: Boolean = false
-    // P3 真流式：边收边显示的草稿正文（节流刷新，结束后清空并由 addMessage 落正式消息）
+    // P3 真流式：边收边显示的草稿正文（逐字上屏，结束后清空并由 addMessage 落正式消息）
+    // 4.4.29：streamReceived = 已从 SSE 收到的全文，streamingText = 已画到屏幕上的前缀。
+    // 以前是「每 90ms 整段重画」，一次跳 3–6 个字看着像一段一段蹦；现在 16ms 吐 1 个字，和窗口链路的 rAF 同观感。
+    private var streamReceived: String = ""
     private var streamingText: String = ""
-    private var streamRenderPending: Boolean = false
-    private val streamRenderRunnable = Runnable {
-        streamRenderPending = false
-        if (expanded) renderMessages()
+    private var streamTickScheduled: Boolean = false
+    private var streamDraftView: TextView? = null
+    private val streamTickRunnable = Runnable {
+        streamTickScheduled = false
+        if (!busy) return@Runnable
+        val backlog = streamReceived.length - streamingText.length
+        val step = FloatingBallLogic.typewriterStep(backlog)
+        if (step <= 0) return@Runnable
+        streamingText = streamReceived.substring(0, streamingText.length + step)
+        paintStreamDraft()
+        if (streamingText.length < streamReceived.length) scheduleStreamTick()
     }
     private var chatScroll: ScrollView? = null
     private var chatList: LinearLayout? = null
@@ -1951,9 +1963,7 @@ class FloatingBallService : Service() {
         cardTurnSeq++          // 让还在跑的那一轮回来时认领不到这次界面（不再落消息、不再追加增量）
         runCatching { cardConn?.disconnect() }
         busy = false
-        streamingText = ""
-        main.removeCallbacks(streamRenderRunnable)
-        streamRenderPending = false
+        resetStreamDraft()
         prefs.edit().remove(KEY_PENDING_TURN).apply()
         addMessage("assistant", "已停止。")
         // 除了断开连接，再按 callId 叫电脑端网关取消这次模型调用（连接断开没传到时模型也不会白算）
@@ -1975,6 +1985,7 @@ class FloatingBallService : Service() {
         updateSendButton()
         val list = chatList ?: return
         list.removeAllViews()
+        streamDraftView = null
         val panelWidth = params?.width ?: dp(322)
         quickScroll?.visibility = if (messages.isEmpty() && !busy) View.VISIBLE else View.GONE
         clearLink?.visibility = if (messages.isEmpty()) View.GONE else View.VISIBLE
@@ -2039,12 +2050,38 @@ class FloatingBallService : Service() {
                 setPadding(dp(1), 0, dp(1), 0)
                 text = markdownToSpannable(streamingText)
             }
+            streamDraftView = draft
             list.addView(draft, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         } else if (busy) {
             val typing = textView("正在思考…", 11.5f, 0xFF9AA0A6.toInt()).apply { setPadding(dp(2), dp(6), dp(2), dp(2)) }
             list.addView(typing, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         }
         chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    /** 4.4.29：逐字上屏的节拍器，16ms 一拍（约一帧），落后多时 typewriterStep 自动加速。 */
+    private fun scheduleStreamTick(delayMs: Long = STREAM_TICK_MS) {
+        if (streamTickScheduled) return
+        streamTickScheduled = true
+        main.postDelayed(streamTickRunnable, delayMs)
+    }
+
+    /** 只改草稿这一条 TextView 的字，不重建整个列表（16ms 全量重排太重）；草稿还没建出来才走一次全量渲染。 */
+    private fun paintStreamDraft() {
+        if (!expanded) return
+        val view = streamDraftView
+        if (view == null) { renderMessages(); return }
+        view.text = markdownToSpannable(streamingText)
+        chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    /** 收尾/停止时把节拍器和草稿一起清掉。 */
+    private fun resetStreamDraft() {
+        main.removeCallbacks(streamTickRunnable)
+        streamTickScheduled = false
+        streamReceived = ""
+        streamingText = ""
+        streamDraftView = null
     }
 
     private fun addMessage(role: String, text: String, image: String = "") {
@@ -2809,27 +2846,23 @@ class FloatingBallService : Service() {
         cardConn = null
         val myTurn = ++cardTurnSeq
         busy = true
-        streamingText = ""
+        resetStreamDraft()
         renderMessages()
         Thread {
-            // P3：本机网关真流式，正文增量回主线程节流刷新（90ms 一次），边收边显示
+            // P3：本机网关真流式，正文增量回主线程收下，再由 16ms 节拍器逐字上屏
             val reply = requestChat(url, cfg, system, text, prior, imageDataUrl, if (hasImage) screenContext else "", turnId, callId) { piece ->
                 main.post {
                     if (myTurn != cardTurnSeq || !busy) return@post
-                    streamingText += piece
-                    if (!streamRenderPending) {
-                        streamRenderPending = true
-                        main.postDelayed(streamRenderRunnable, 90L)
-                    }
+                    // 4.4.29：只收不发——真正上屏交给 16ms 节拍器逐字吐（引擎一个事件才 1–4 个字，直接画就是一段一段）
+                    streamReceived += piece
+                    scheduleStreamTick(0L)
                 }
             }
             main.post {
                 // 4.4.26：用户已点停止（stopCardQuery 已推进 cardTurnSeq 并落了「已停止。」）→ 这轮迟到的回包丢弃
                 if (myTurn != cardTurnSeq) return@post
-                main.removeCallbacks(streamRenderRunnable)
-                streamRenderPending = false
+                resetStreamDraft()
                 busy = false
-                streamingText = ""
                 cardConn = null
                 if (turnId.isNotBlank()) prefs.edit().remove(KEY_PENDING_TURN).apply()
                 Log.d(TRACE_TAG, FloatingBallLogic.traceLine(callId, "render-done", "chars=${reply.length}"))

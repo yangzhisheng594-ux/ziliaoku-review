@@ -235,6 +235,15 @@ def _courseware_count(tree: Dict[str, Any]) -> int:
     )
 
 
+def _exam_leaf_count(tree: Dict[str, Any]) -> int:
+    return sum(1 for leaf in ykt.iter_leaf_nodes(tree) if int(leaf.get("leaf_type") or -1) == 5)
+
+
+def _has_exportable_material(tree: Dict[str, Any]) -> bool:
+    """课程中心不能只认 PPT：只有测验/试卷或实验的课也得露出来，否则用户以为课没了。"""
+    return _has_courseware(tree) or _exam_leaf_count(tree) > 0
+
+
 def _course_priority(classroom: Dict[str, Any], tree: Dict[str, Any]) -> Tuple[int, float, str]:
     title = " ".join(str(classroom.get(key) or "") for key in ("course_name", "classroom_name", "course_type_name", "subject_name"))
     score = 0
@@ -314,8 +323,11 @@ def get_recommended_student_courses(refresh: bool = False) -> tuple[list[Dict[st
         client = ykt.YktClient()
         client.auto_save = False
         tree = ykt.get_course_tree(client, classroom)
-        if tree and _has_courseware(tree):
-            tree["_resolved_lessons"] = ykt.discover_lessons(client, [classroom], course_trees={str(classroom["classroom_id"]): tree})
+        if tree and _has_exportable_material(tree):
+            tree["_resolved_lessons"] = (
+                ykt.discover_lessons(client, [classroom], course_trees={str(classroom["classroom_id"]): tree})
+                if _has_courseware(tree) else []
+            )
         return classroom, tree, ""
 
     available: list[tuple[Dict[str, Any], Dict[str, Any]]] = []
@@ -340,7 +352,7 @@ def get_recommended_student_courses(refresh: bool = False) -> tuple[list[Dict[st
                         break
                     continue
                 classroom = scanned_classroom
-                if tree and _has_courseware(tree):
+                if tree and _has_exportable_material(tree):
                     tree.setdefault("_resolved_lessons", [])
                     available.append((classroom, tree))
     def sort_key(item: Tuple[Dict[str, Any], Dict[str, Any]]) -> Tuple[int, int, int, int, float, str]:
@@ -359,7 +371,8 @@ def get_recommended_student_courses(refresh: bool = False) -> tuple[list[Dict[st
     courses = []
     trees: Dict[str, Dict[str, Any]] = {}
     for classroom, tree in available:
-        filtered = {**classroom, "semester_label": _semester_label(classroom, tree), "presentation_count": sum(len(lesson.presentation_ids) for lesson in tree["_resolved_lessons"]), "courseware_count": _courseware_count(tree), "resolution_pending": not bool(tree["_resolved_lessons"])}
+        exam_count = _exam_leaf_count(tree)
+        filtered = {**classroom, "semester_label": _semester_label(classroom, tree), "presentation_count": sum(len(lesson.presentation_ids) for lesson in tree["_resolved_lessons"]), "courseware_count": _courseware_count(tree), "exam_count": exam_count, "resolution_pending": _has_courseware(tree) and not bool(tree["_resolved_lessons"])}
         courses.append(filtered)
         trees[str(classroom.get("classroom_id"))] = tree
     with recommendation_lock:
@@ -384,7 +397,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Expose-Headers", "Content-Disposition")
+        self.send_header("Access-Control-Expose-Headers", "Content-Disposition,X-Course-Name")
 
     def _json(self, payload: Dict[str, Any], status: int = 200) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -395,7 +408,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def _file(self, path: Path, content_type: str, name: str = "") -> None:
+    def _file(self, path: Path, content_type: str, name: str = "", extra_headers: Optional[Dict[str, str]] = None) -> None:
         raw = path.read_bytes()
         self.send_response(200)
         self._cors()
@@ -404,8 +417,19 @@ class Handler(BaseHTTPRequestHandler):
         if name:
             quoted = urllib.parse.quote(name)
             self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quoted)
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(raw)
+
+    def _json_body(self) -> Dict[str, Any]:
+        size = int(self.headers.get("Content-Length", "0") or "0")
+        raw = self.rfile.read(size) if size > 0 else b"{}"
+        payload = json.loads(raw or b"{}")
+        return payload if isinstance(payload, dict) else {}
+
+    def _course_header(self, course_name: str) -> Dict[str, str]:
+        return {"X-Course-Name": urllib.parse.quote(course_name or "课程")}
 
     def _forbidden_if_cross_site(self) -> bool:
         """只接受资料哭自身页面发起的写操作。
@@ -462,7 +486,7 @@ class Handler(BaseHTTPRequestHandler):
                         self._json({"error": "雨课堂登录已失效，请重新扫码登录", "state": "disconnected"}, 401)
                         return
                     raise
-                self._json({"courses": courses, "errors": recommendation_cache.get("errors", []), "filter": "在学和归档课堂中包含 PPT 资源的课程"})
+                self._json({"courses": courses, "errors": recommendation_cache.get("errors", []), "filter": "在学和归档课堂中包含课件或测验/试卷的课程"})
                 return
             if parsed.path in ("/lessons", "/plan"):
                 classroom_id = params.get("classroom_id", [""])[0]
@@ -487,7 +511,12 @@ class Handler(BaseHTTPRequestHandler):
                 if parsed.path == "/plan":
                     self._json({"items": courseware_plan(lessons)})
                     return
-                self._json({"lessons": [{"lesson_id": item.lesson_id, "lesson_name": item.lesson_name, "presentation_ids": item.presentation_ids, "classroom": item.classroom} for item in lessons], "unresolved_count": max(0, _courseware_count(trees[classroom_id]) - len(lessons))})
+                exams = []
+                try:
+                    exams = ykt.list_classroom_exams(client, trees[classroom_id], classrooms[0])
+                except Exception:
+                    exams = []
+                self._json({"lessons": [{"lesson_id": item.lesson_id, "lesson_name": item.lesson_name, "presentation_ids": item.presentation_ids, "classroom": item.classroom} for item in lessons], "exams": exams, "unresolved_count": max(0, _courseware_count(trees[classroom_id]) - len(lessons))})
                 return
             self._json({"error": "未知接口"}, 404)
         except Exception as exc:
@@ -556,6 +585,182 @@ class Handler(BaseHTTPRequestHandler):
                     try: path.unlink(missing_ok=True)
                     except OSError: pass
                 self._json({"state": "disconnected"})
+                return
+            if parsed.path == "/resolve-url":
+                request = self._json_body()
+                url = str(request.get("url", "")).strip()
+                if not url:
+                    self._json({"error": "请粘贴雨课堂链接"}, 400)
+                    return
+                client = ykt.YktClient()
+                client.check_status()
+                exam_ref = ykt.exam_ref_from_url(url)
+                if exam_ref:
+                    classroom_id, exam_id = exam_ref
+                    if not classroom_id:
+                        self._json({"error": "这个结果页链接里缺课堂 ID，没法确认是哪门课。请在课程中心对应课程下用「测验与试卷」导出，或复制带课堂 ID 的试卷链接。"}, 400)
+                        return
+                    try:
+                        cover = ykt.fetch_exam_cover(client, exam_id, classroom_id, {"classroom_id": classroom_id, "platform_id": 3})
+                    except ykt.ApiError as exc:
+                        self._json({"error": str(exc)}, 400)
+                        return
+                    blocked = ykt.exam_review_block_reason(cover)
+                    self._json({"exam": {
+                        "exam_id": exam_id,
+                        "classroom_id": classroom_id,
+                        "title": str(cover.get("title") or "测验/试卷"),
+                        "course_name": str(cover.get("course_name") or "链接导入课程"),
+                        "classroom_name": str(cover.get("classroom_name") or ""),
+                        "available": not blocked,
+                        "reason": blocked or "已开放回顾",
+                    }})
+                    return
+                try:
+                    lesson = ykt.resolve_lesson_from_url(client, url)
+                except ykt.ApiError as exc:
+                    self._json({"error": str(exc)}, 400)
+                    return
+                self._json({"lesson": {
+                    "lesson_id": lesson.lesson_id,
+                    "lesson_name": lesson.lesson_name,
+                    "presentation_ids": lesson.presentation_ids,
+                    "classroom": lesson.classroom,
+                }})
+                return
+            if parsed.path == "/download-direct":
+                request = self._json_body()
+                lesson_id = str(request.get("lesson_id", ""))
+                presentation_id = str(request.get("presentation_id", ""))
+                if not lesson_id or not presentation_id:
+                    self._json({"error": "请选择一个课件"}, 400)
+                    return
+                course_name = str(request.get("course_name") or "链接导入课程")
+                class_name = str(request.get("classroom_name") or "")
+                classroom_id = str(request.get("classroom_id") or "")
+                lesson_name = str(request.get("lesson_name") or lesson_id)
+                client = ykt.YktClient()
+                client.check_status()
+                lesson = ykt.LessonRecord(
+                    lesson_id=lesson_id,
+                    classroom={
+                        "classroom_id": classroom_id,
+                        "course_id": str(request.get("course_id") or ""),
+                        "course_name": course_name,
+                        "classroom_name": class_name,
+                        "university_id": str(request.get("university_id") or ""),
+                        "platform_id": request.get("platform_id") or 3,
+                    },
+                    lesson_name=lesson_name,
+                    activity_id=str(request.get("activity_id") or ""),
+                    presentation_ids=[presentation_id],
+                )
+                output_dir = ykt.CACHE_DIR / "selected-courseware" / "direct" / lesson_id / presentation_id
+                paths = ykt.download_lesson(client, lesson, output_dir, force=True)
+                if not paths:
+                    self._json({"error": "雨课堂没有返回可下载的课件页"}, 502)
+                    return
+                download_name = (
+                    f"{ykt.sanitize_filename(course_name)}_"
+                    f"{ykt.sanitize_filename(lesson_name)}_{presentation_id}.pdf"
+                )
+                self._file(
+                    paths[0],
+                    "application/pdf",
+                    download_name,
+                    self._course_header(course_name),
+                )
+                return
+            if parsed.path == "/questions":
+                request = self._json_body()
+                lesson_id = str(request.get("lesson_id", ""))
+                if not lesson_id:
+                    self._json({"error": "缺少课堂编号"}, 400)
+                    return
+                course_name = str(request.get("course_name") or "雨课堂")
+                lesson_name = str(request.get("lesson_name") or lesson_id)
+                context = {
+                    "classroom_id": request.get("classroom_id"),
+                    "university_id": request.get("university_id"),
+                    "platform_id": request.get("platform_id") or 3,
+                }
+                client = ykt.YktClient()
+                client.check_status()
+                questions = ykt.collect_lesson_questions(client, lesson_id, context)
+                if not questions:
+                    self._json({"error": "这堂课没有可查看的习题，或老师未开放回顾"}, 404)
+                    return
+                markdown = ykt.render_questions_markdown(
+                    questions,
+                    course_name,
+                    lesson_name,
+                    lesson_id,
+                    str(request.get("source_url") or ""),
+                )
+                export_dir = ykt.CACHE_DIR / "question-exports"
+                export_dir.mkdir(parents=True, exist_ok=True)
+                filename = ykt.question_export_filename(course_name, lesson_name, lesson_id)
+                path = export_dir / filename
+                path.write_text(markdown, encoding="utf-8")
+                self._file(
+                    path,
+                    "text/markdown; charset=utf-8",
+                    filename,
+                    self._course_header(course_name),
+                )
+                return
+            if parsed.path == "/exam-questions":
+                request = self._json_body()
+                exam_id = str(request.get("exam_id", "")).strip()
+                classroom_id = str(request.get("classroom_id", "")).strip()
+                if not exam_id or not classroom_id:
+                    self._json({"error": "缺少试卷或课堂编号"}, 400)
+                    return
+                client = ykt.YktClient()
+                client.check_status()
+                context = {
+                    "classroom_id": classroom_id,
+                    "university_id": request.get("university_id") or "",
+                    "platform_id": request.get("platform_id") or 3,
+                }
+                try:
+                    exam = ykt.fetch_exam_paper(client, exam_id, classroom_id, context)
+                except ykt.ApiError as exc:
+                    self._json({"error": str(exc)}, 400)
+                    return
+                questions = exam.get("questions") or []
+                if not questions:
+                    self._json({"error": "这份试卷里没有可导出的题目"}, 404)
+                    return
+                course_name = str(request.get("course_name") or exam.get("course_name") or "链接导入课程")
+                title = str(request.get("title") or exam.get("title") or "测验/试卷")
+                show_answer = exam.get("show_answer") is True
+                note = (
+                    f"共 {len(questions)} 题。仅包含当前账号在雨课堂中有权查看的题目、作答、答案与解析。"
+                    if show_answer
+                    else f"共 {len(questions)} 题。老师关闭了参考答案显示，仅导出题干和你的作答。"
+                )
+                markdown = ykt.render_questions_markdown(
+                    questions,
+                    course_name,
+                    title,
+                    exam_id,
+                    str(request.get("source_url") or ""),
+                    title_suffix="测验与试卷",
+                    id_label="试卷 ID",
+                    note=note,
+                )
+                export_dir = ykt.CACHE_DIR / "exam-exports"
+                export_dir.mkdir(parents=True, exist_ok=True)
+                filename = ykt.exam_export_filename(course_name, title, exam_id)
+                path = export_dir / filename
+                path.write_text(markdown, encoding="utf-8")
+                self._file(
+                    path,
+                    "text/markdown; charset=utf-8",
+                    filename,
+                    self._course_header(course_name),
+                )
                 return
             if parsed.path == "/download":
                 size = int(self.headers.get("Content-Length", "0"))
