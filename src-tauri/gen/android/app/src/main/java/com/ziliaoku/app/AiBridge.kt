@@ -1,6 +1,8 @@
 package com.ziliaoku.app
 
 import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -99,6 +101,19 @@ class AiBridge(
       true
     } catch (_: Throwable) {
       false
+    }
+  }
+
+  /** 4.4.28：设备配对时上报的手机名（系统设置里的设备名，如「志五的一加 13」；WebView 的缩减 UA 认不出型号）。 */
+  @JavascriptInterface
+  fun deviceName(): String {
+    if (!trusted()) return ""
+    val fallback = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+    return try {
+      val fromSettings = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.trim().orEmpty()
+      (fromSettings.ifEmpty { fallback }).take(40)
+    } catch (_: Throwable) {
+      fallback.take(40)
     }
   }
 

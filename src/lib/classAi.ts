@@ -38,6 +38,8 @@ type ZlkAiBridge = {
   trace?(callId: string, stage: string, detail: string): void
   /** 4.4.19 规则4：取消时真的断开连接，别让旧请求占着电脑上的模型。 */
   cancel?(token: number): void
+  /** 4.4.28：设备配对用的手机名（安卓读系统设备名）；老安装包没有。 */
+  deviceName?(): string
 }
 
 /** 一次原生请求的选项：真流式增量回调 + P2 轮次存档 id + 4.4.18 追踪 callId。 */

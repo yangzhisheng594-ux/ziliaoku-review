@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { deviceNameFromUA, gatewayBaseFromEndpoint, normalizePairCode, pairGatewayDevice } from './gatewayPair'
+import { deviceNameFromBridge, deviceNameFromUA, gatewayBaseFromEndpoint, normalizePairCode, pairGatewayDevice } from './gatewayPair'
 import { readClassAiConfig, writeClassAiConfig } from '../classAi'
 
 function memStorage(): Storage {
@@ -44,6 +44,26 @@ describe('gatewayPair 设备配对换令牌', () => {
     expect(gatewayBaseFromEndpoint('api.deepseek.com')).toBe('')
     expect(deviceNameFromUA(ANDROID_UA)).toBe('PJZ110')
     expect(deviceNameFromUA('Mozilla/5.0 (Windows NT 10.0)')).toBe('手机')
+    expect(deviceNameFromBridge(undefined)).toBe('')
+    expect(deviceNameFromBridge({ deviceName: () => ' 志五的一加 13 ' })).toBe('志五的一加 13')
+    expect(deviceNameFromBridge({ deviceName: () => { throw new Error('no bridge') } })).toBe('')
+  })
+
+  it('4.4.28：原生桥能给出系统设备名时，配对请求优先带它（WebView 缩减 UA 认不出型号）', async () => {
+    g.window = {
+      localStorage: g.localStorage,
+      ZlkAi: {
+        getConfig: () => JSON.stringify(readClassAiConfig()),
+        setConfig: () => true,
+        request: () => {},
+        deviceName: () => '志五的一加 13',
+      },
+    }
+    g.fetch = vi.fn(async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ token: 'NEW-TOKEN-1111', name: '志五的一加 13' }) })) as unknown as typeof fetch
+    const out = await pairGatewayDevice('ABCD2345')
+    const [, init] = (g.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ code: 'ABCD2345', device: '志五的一加 13' })
+    expect(out).toEqual({ name: '志五的一加 13', tail: '1111' })
   })
 
   it('输 8 位码向 /agent/pair 换令牌，成功后令牌写进本机配置，地址归位本机网关', async () => {

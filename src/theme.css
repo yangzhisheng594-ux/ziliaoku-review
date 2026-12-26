@@ -1364,6 +1364,18 @@
   --c-fb-ball-shadow: 0 2px 8px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.06);
   --c-fb-ball-shadow-hover: 0 4px 14px rgba(15, 23, 42, 0.14);
   --c-fb-panel-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.08);
+  /* 4.4.28 语音 HUD 渐变与文字：原先写死在 FloatingBall.css，补齐 designTokens 门禁 */
+  --c-fb-voice-blue-1: rgba(64, 140, 255, 0.98);
+  --c-fb-voice-blue-2: rgba(86, 158, 255, 0.86);
+  --c-fb-voice-blue-3: rgba(150, 196, 255, 0.55);
+  --c-fb-voice-blue-4: rgba(222, 236, 255, 0.22);
+  --c-fb-voice-cancel-1: rgba(150, 160, 175, 0.92);
+  --c-fb-voice-cancel-2: rgba(160, 172, 190, 0.72);
+  --c-fb-voice-cancel-3: rgba(200, 210, 224, 0.3);
+  --c-fb-voice-white-94: rgba(255, 255, 255, 0.94);
+  --c-fb-voice-cancel-ink: #fff1ed;
+  --c-fb-voice-text-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.16);
+  --c-fb-voice-text-shadow-2: 0 1px 3px rgba(0, 0, 0, 0.18);
   --wr-fs-fb-2xs: 10px;
   --wr-fs-fb-xs: 11px;
   --wr-fs-fb-sm: 12px;

@@ -43,14 +43,14 @@ android {
         applicationId = "com.ziliaoku.app"
         minSdk = 24
         targetSdk = 37
-        // versionCode 遵循用户版本规范：主×1000 + 次×100 + 修订；4.4.27 → 4427，可覆盖 4.4.24 的 4424。
+        // versionCode 遵循用户版本规范：主×1000 + 次×100 + 修订；4.4.28 → 4428，可覆盖 4.4.27 的 4427。
         versionCode = run {
-            val parts = tauriProperties.getProperty("tauri.android.versionName", "4.4.27").split('.')
+            val parts = tauriProperties.getProperty("tauri.android.versionName", "4.4.28").split('.')
             (parts.getOrNull(0)?.toIntOrNull() ?: 0) * 1000 +
                 (parts.getOrNull(1)?.toIntOrNull() ?: 0) * 100 +
                 (parts.getOrNull(2)?.toIntOrNull() ?: 0)
         }
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "4.4.27")
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "4.4.28")
         // 4.4.26 P2-⑤：局域网网关地址（可换 IP，不用改代码）
         buildConfigField("String", "ZLK_GATEWAY_LAN", "\"${zlkGatewayLan().trim().trimEnd('/').removeSuffix("/v1").replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         // 只出 arm64：多带三份 sherpa/onnxruntime 的 .so 会白白多出十几 MB

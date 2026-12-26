@@ -1,5 +1,11 @@
 # 更新日志
 
+## 4.4.28 2026-12-26（实验·待测）— 配对显示真实手机名 + 组件样式门禁清零
+
+- 设备名：`AiBridge.kt` 新增 `@JavascriptInterface deviceName()`（读系统设置 `Settings.Global.DEVICE_NAME`，读不到回退 `Build.MANUFACTURER + Build.MODEL`）；`gatewayPair.ts` 新增 `deviceNameFromBridge`，`pairGatewayDevice` 发配对请求时优先带原生桥名字、其次 UA 识别 —— 修 WebView 缩减 UA 认不出型号、配对后设备名一律「手机」的问题。`gatewayPair.test.ts` 加 1 条（共 5 条）。
+- 样式门禁：`FloatingBall.css` 语音 HUD 原先写死的 rgba/#fff/z-index/px 字号改成 `theme.css` token（`--c-fb-voice-*`、`--c-fb-white`、`--z-30`、rem 字号），观感不变；`designTokens.test.ts` 4/4 过（3 条历史红灯清零，全量单测 743/743）。
+- 状态：APK 已出（4.4.28 / 4428），07:55:26 由 device 门禁 `install -r -g` 覆盖装一加 13；真机配对日志 `PAIR claimed name='志五的一加 13' rpm=40 tail=2mNc`（不再是「手机」），旧「手机」令牌停用后 401、新令牌 200 + 流式聊天成功；面板 UI 内置浏览器视觉验收通过；剩余 4 项真机点验待手机空闲补测。
+
 ## 4.4.27 2026-12-26（实验·待测）— 设备配对下发令牌 + 面板令牌管理（换令牌不重装）
 
 - 网关配对协议（`controller.py`）：面板登录后 `POST /tokens/pair-code` 生成 8 位一次性配对码（10 分钟有效，错码按 IP 限速）；`POST /agent/pair` 用配对码换设备令牌（`secrets.token_urlsafe(32)` 落 `tokens.json`，名字取手机型号，重复自动加后缀）。
@@ -8,7 +14,7 @@
 - 手机配对入口：`ModelPage.tsx` 新增「设备配对」区 —— 输入 8 位配对码 → 调 `gatewayPostText` POST `/agent/pair`（安卓走原生桥 `ZlkAi.post`，自带局域网→公网候选）→ 拿到的令牌走 `writeClassAiConfig` 存进 Keystore 加密的 `apiKeyEnc`，窗口链路和原生悬浮卡共用。新模块 `src/lib/agent/gatewayPair.ts`。
 - 未配对提示：TS 悬浮窗/`classAi`、原生悬浮卡遇到「本机网关 + 空令牌」直接提示去 设置 → 模型 → 设备配对；`ensureDefaultModelPreset` 不再自动写内置 Key（旧版已吊销 Key 自动清空），已配对令牌/手填 Key 原封不动，平台默认入口（回环↔局域网）继续纠正。
 - 测试：新增 `gatewayPair.test.ts` 4 条；`floatingBall.test.ts` 预设用例按 4.4.27 语义更新；`npx tsc -b` 0 错；Kotlin `compileUniversalDebugKotlin` + `FloatingBallLogicTest` 通过；网关 `py_compile` 通过。
-- 状态：待出包安装 + 真机配对验证。
+- 状态：APK 已出（4.4.27 / 4427），07:17 覆盖装一加 13；真机配对、吊销旧内置令牌后手机仍可聊天通过。
 
 ## 4.4.26 2026-12-26（实验·待测）— 审查遗留收口：重新取结果 / 原生卡停止 / 裁工具 / 去写死 IP / 网关排队上限 / 取消别名
 

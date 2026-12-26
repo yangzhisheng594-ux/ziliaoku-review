@@ -27,6 +27,16 @@ export function deviceNameFromUA(ua: string): string {
   return name ? name.slice(0, 40) : '手机'
 }
 
+/** 4.4.28：WebView 的 UA 是缩减版（只写 Android 10; K），认不出型号 —— 优先读原生桥给的系统设备名。 */
+export function deviceNameFromBridge(bridge: { deviceName?: () => string } | undefined): string {
+  try {
+    const name = typeof bridge?.deviceName === 'function' ? String(bridge.deviceName() ?? '').trim() : ''
+    return name.slice(0, 40)
+  } catch {
+    return ''
+  }
+}
+
 export type PairOutcome = { name: string; tail: string }
 
 /** 原生桥失败回「ERR:模型接口报错（HTTP 400）：配对码不对…」；桌面 fetch 回人话或英文网络错，统一成人话。 */
@@ -50,9 +60,11 @@ export async function pairGatewayDevice(rawCode: string): Promise<PairOutcome> {
   const base = gatewayBaseFromEndpoint(current.endpoint) || gatewayBaseFromEndpoint(qwen35Endpoint())
   if (!base) throw new Error('先填好本机模型接口地址（例如 http://192.168.1.101:7777/v1）')
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  const host = typeof window !== 'undefined' ? (window as unknown as { ZlkAi?: { deviceName?: () => string } }) : undefined
+  const device = deviceNameFromBridge(host?.ZlkAi) || deviceNameFromUA(ua)
   let text = ''
   try {
-    text = await gatewayPostText(`${base}/agent/pair`, JSON.stringify({ code, device: deviceNameFromUA(ua) }))
+    text = await gatewayPostText(`${base}/agent/pair`, JSON.stringify({ code, device }))
   } catch (error) {
     throw new Error(pairErrorMessage(error))
   }
