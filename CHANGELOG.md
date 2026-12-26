@@ -3,8 +3,8 @@
 ## 4.4.28 2026-12-26（实验·待测）— 配对显示真实手机名 + 组件样式门禁清零
 
 - 设备名：`AiBridge.kt` 新增 `@JavascriptInterface deviceName()`（读系统设置 `Settings.Global.DEVICE_NAME`，读不到回退 `Build.MANUFACTURER + Build.MODEL`）；`gatewayPair.ts` 新增 `deviceNameFromBridge`，`pairGatewayDevice` 发配对请求时优先带原生桥名字、其次 UA 识别 —— 修 WebView 缩减 UA 认不出型号、配对后设备名一律「手机」的问题。`gatewayPair.test.ts` 加 1 条（共 5 条）。
-- 样式门禁：`FloatingBall.css` 语音 HUD 原先写死的 rgba/#fff/z-index/px 字号改成 `theme.css` token（`--c-fb-voice-*`、`--c-fb-white`、`--z-30`、rem 字号），观感不变；`designTokens.test.ts` 4/4 过（3 条历史红灯清零，全量单测 743/743）。
-- 状态：APK 已出（4.4.28 / 4428），07:55:26 由 device 门禁 `install -r -g` 覆盖装一加 13；真机配对日志 `PAIR claimed name='志五的一加 13' rpm=40 tail=2mNc`（不再是「手机」），旧「手机」令牌停用后 401、新令牌 200 + 流式聊天成功；面板 UI 内置浏览器视觉验收通过；剩余 4 项真机点验待手机空闲补测。
+- 样式门禁：`FloatingBall.css` 语音 HUD 原先写死的 rgba/#fff/z-index/px 字号改成 `theme.css` token（`--c-fb-voice-*`、`--c-fb-white`、`--z-30`、rem 字号），观感不变；`designTokens.test.ts` 4/4 过（3 条历史红灯清零，全量单测 744/744）。
+- 状态：APK 已出（4.4.28 / 4428），07:55:26 由 device 门禁 `install -r -g` 覆盖装一加 13；真机配对日志 `PAIR claimed name='志五的一加 13' rpm=40 tail=2mNc`（不再是「手机」），旧「手机」令牌停用后 401、新令牌 200 + 流式聊天成功；面板 UI 内置浏览器视觉验收通过；4.4.28 装机后真机补测：App 内用新令牌聊天成功、发 `ddl` 裁工具生效（网关日志 `tools=8`，全量是 25）、局域网入口不可达时自动换公网隧道成功（`entry label=局域网` connect-fail → `entry label=公网隧道` http=200，网关侧 `IN 127.0.0.1`）；剩余 3 项待补：原生悬浮卡 + 红键停止、失败气泡「重新取结果」、蜂窝 5G 实测。
 
 ## 4.4.27 2026-12-26（实验·待测）— 设备配对下发令牌 + 面板令牌管理（换令牌不重装）
 
